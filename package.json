@@ -1,6 +1,13 @@
 {
   "name": "scrollmeter-mobile",
   "version": "1.0.0",
+  "description": "Privacy-first React Native + Expo mobile app to track short-form video consumption across YouTube Shorts, Instagram Reels, TikTok, and Facebook Reels.",
+  "license": "MIT",
+  "homepage": "https://github.com/Tawhide16/scrollmeter-mobile",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tawhide16/scrollmeter-mobile.git"
+  },
   "main": "index.ts",
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
