@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Platform as RNPlatform,
   TextInput,
   Linking,
+  AppState,
   StyleSheet,
 } from 'react-native';
 import * as FileSystem from 'expo-file-system';
@@ -41,6 +42,7 @@ import { buildDailySummary, toDateKey } from '../utils/analytics';
 import { sendTestWellbeingNotification } from '../utils/notifications';
 import {
   isAndroidUsageTrackerAvailable,
+  checkAndroidPermissionsStatus,
   openAndroidUsageSettings,
   openAndroidOverlaySettings,
   openAndroidAccessibilitySettings,
@@ -77,6 +79,29 @@ export function SettingsScreen({
   onClearAll,
 }: SettingsScreenProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [permStatus, setPermStatus] = useState({
+    overlayGranted: false,
+    accessibilityGranted: false,
+    usageGranted: false,
+  });
+
+  const refreshPermissions = () => {
+    checkAndroidPermissionsStatus().then((st) => {
+      setPermStatus({
+        overlayGranted: st.overlayGranted,
+        accessibilityGranted: st.accessibilityGranted,
+        usageGranted: st.usageGranted,
+      });
+    });
+  };
+
+  useEffect(() => {
+    refreshPermissions();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshPermissions();
+    });
+    return () => sub.remove();
+  }, []);
 
   const notify = (msg: string) => {
     setFeedback(msg);
@@ -349,10 +374,14 @@ export function SettingsScreen({
 
         <View style={styles.btnGrid}>
           <TouchableOpacity style={styles.actionBtn} onPress={openAndroidOverlaySettings}>
-            <Text style={styles.actionBtnText}>1. Top Overlay</Text>
+            <Text style={styles.actionBtnText}>
+              1. Top Overlay {permStatus.overlayGranted ? '✓' : ''}
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.actionBtn} onPress={openAndroidAccessibilitySettings}>
-            <Text style={styles.actionBtnText}>2. Reel Counter</Text>
+            <Text style={styles.actionBtnText}>
+              2. Reel Counter {permStatus.accessibilityGranted ? '✓' : ''}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -391,7 +420,9 @@ export function SettingsScreen({
             <Text style={styles.actionBtnText}>Sync Live Stats</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.actionBtn} onPress={openAndroidUsageSettings}>
-            <Text style={styles.actionBtnText}>3. Usage Access</Text>
+            <Text style={styles.actionBtnText}>
+              3. Usage Access {permStatus.usageGranted ? '✓' : ''}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
