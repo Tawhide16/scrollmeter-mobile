@@ -16,6 +16,14 @@ export interface ViewingEvent {
   detectionConfidence: 'high' | 'medium';
 }
 
+export interface UserGoalProfile {
+  careerGoal: string;       // e.g. "Become a Senior Software Engineer"
+  primarySkill: string;     // e.g. "Learn English"
+  microHabit: string;       // e.g. "Practice 15 English words"
+  alertThresholdMinutes: number; // 30 or 40 minutes
+  onboardingCompleted: boolean;
+}
+
 export interface UserSettings {
   trackingPaused: boolean;
   enabledPlatforms: Record<Platform, boolean>;
@@ -24,6 +32,9 @@ export interface UserSettings {
   dailyReportEnabled: boolean;
   dailyReportTime: string; // "21:00"
   nightOwlModeEnabled?: boolean; // default: true
+  overlayTrackerEnabled?: boolean; // floating badge on IG/YT/FB
+  deviceVaultUri?: string; // SAF directory URI surviving uninstall
+  goalProfile?: UserGoalProfile;
   inPageIndicatorEnabled: boolean;
   inPageIndicatorPosition: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
   retentionDays: number; // 7, 30, 90, 0 (forever)

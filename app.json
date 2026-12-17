@@ -27,6 +27,11 @@
     "plugins": [
       "expo-notifications",
       "./plugins/withAndroidUsageTracker"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "5172d88b-aefc-4f01-a052-8ee417a07698"
+      }
+    }
   }
 }

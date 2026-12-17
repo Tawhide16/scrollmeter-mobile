@@ -1,32 +1,30 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import Svg, { Path, Rect, Circle } from 'react-native-svg';
+import Svg, { Rect } from 'react-native-svg';
 import { Platform } from '../types/scrollmeter';
 import { COLORS } from '../theme/colors';
 
+/**
+ * Exact ScrollMeter browser extension logo (3 neon-lime rounded meter bars)
+ */
 export function ScrollMeterLogo({ size = 28 }: { size?: number }) {
   return (
     <View
       style={{
         width: size,
         height: size,
-        borderRadius: size * 0.28,
-        backgroundColor: '#18241a',
+        borderRadius: size * 0.25,
+        backgroundColor: '#131d15',
         borderWidth: 1,
-        borderColor: '#2d4430',
+        borderColor: '#263728',
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Svg width={size * 0.62} height={size * 0.62} viewBox="0 0 24 24" fill="none">
-        <Path
-          d="M2 12C4.5 7 8 5 12 5C16 5 19.5 7 22 12C19.5 17 16 19 12 19C8 19 4.5 17 2 12Z"
-          stroke={COLORS.accent}
-          strokeWidth={2.2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <Circle cx="12" cy="12" r="3" fill={COLORS.accent} />
+      <Svg width={size * 0.72} height={size * 0.72} viewBox="0 0 24 24" fill="none">
+        <Rect x="3" y="10" width="3.5" height="10" rx="1.75" fill={COLORS.accent} />
+        <Rect x="9.5" y="4" width="3.5" height="16" rx="1.75" fill={COLORS.accent} />
+        <Rect x="16" y="7" width="3.5" height="13" rx="1.75" fill={COLORS.accent} />
       </Svg>
     </View>
   );

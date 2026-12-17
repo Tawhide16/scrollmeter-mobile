@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import * as Device from 'expo-device';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { UserGoalProfile } from '../types/scrollmeter';
 
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
@@ -16,13 +17,10 @@ if (Platform.OS !== 'web') {
 
 const DAILY_REPORT_ID = 'scrollmeter-daily-report';
 const NIGHT_OWL_ID = 'scrollmeter-night-owl';
+const LAST_GOAL_NUDGE_KEY = 'scrollmeter_last_goal_nudge_day_min';
 
 export async function requestNotificationPermissions(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
-  if (!Device.isDevice) {
-    // Allow local notifications to be tested on emulators too
-  }
-
   try {
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
     let finalStatus = existingStatus;
@@ -34,7 +32,7 @@ export async function requestNotificationPermissions(): Promise<boolean> {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('wellbeing', {
         name: 'ScrollMeter Wellbeing',
-        importance: Notifications.AndroidImportance.DEFAULT,
+        importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 200, 150, 200],
         lightColor: '#72f534',
       });
@@ -112,16 +110,73 @@ export async function syncWellbeingNotifications(params: {
   }
 }
 
-export async function sendTestWellbeingNotification(todayCount: number): Promise<boolean> {
+/**
+ * Automatically sends a personalized goal nudge when scrolling crosses
+ * the user's 30m / 40m threshold (e.g. "You lost 30 minutes. You can learn English right now!")
+ */
+export async function maybeSendGoalThresholdNotification(
+  todayMinutes: number,
+  goalProfile?: UserGoalProfile
+): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  const threshold = goalProfile?.alertThresholdMinutes || 30;
+  if (todayMinutes < threshold) return false;
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const bucket = Math.floor(todayMinutes / threshold) * threshold;
+  const stamp = `${todayKey}_${bucket}`;
+
+  try {
+    const last = await AsyncStorage.getItem(LAST_GOAL_NUDGE_KEY);
+    if (last === stamp) return false;
+
+    const granted = await requestNotificationPermissions();
+    if (!granted) return false;
+
+    const skill = goalProfile?.primarySkill?.trim() || 'work on your career goal';
+    const career = goalProfile?.careerGoal?.trim();
+    const habit = goalProfile?.microHabit?.trim();
+
+    let body = `You lost ${bucket} minutes scrolling! Instead, you can ${skill} for ${bucket} minutes right now`;
+    if (career) body += ` toward your goal: ${career}`;
+    body += '.';
+    if (habit) body += ` Next step: ${habit}`;
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `⏱️ ${bucket}m Lost Scrolling — Reclaim Your Time!`,
+        body,
+        sound: true,
+      },
+      trigger: null,
+    });
+
+    await AsyncStorage.setItem(LAST_GOAL_NUDGE_KEY, stamp);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function sendTestWellbeingNotification(
+  todayCount: number,
+  goalProfile?: UserGoalProfile
+): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   try {
     const granted = await requestNotificationPermissions();
     if (!granted) return false;
 
+    const skill = goalProfile?.primarySkill?.trim();
+    const threshold = goalProfile?.alertThresholdMinutes || 30;
+    const body = skill
+      ? `You have logged ${todayCount} short videos today. Remember: instead of ${threshold}m scrolling, you can ${skill}!`
+      : `You have logged ${todayCount} short videos today. Keep your mindful streak alive!`;
+
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: '📱 ScrollMeter Alert Test',
-        body: `You have logged ${todayCount} short videos today. Keep your mindful streak alive!`,
+        title: '📱 ScrollMeter Goal & Wellbeing Alert',
+        body,
         sound: true,
       },
       trigger: null,

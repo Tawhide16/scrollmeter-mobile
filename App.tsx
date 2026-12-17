@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -14,8 +15,9 @@ import {
   PlaySquare,
   Users,
   Settings as SettingsIcon,
+  ArrowDownCircle,
 } from 'lucide-react-native';
-import { ViewingEvent, UserSettings, Platform } from './src/types/scrollmeter';
+import { ViewingEvent, UserSettings, Platform, UserGoalProfile } from './src/types/scrollmeter';
 import {
   loadStoredEvents,
   saveStoredEvents,
@@ -26,13 +28,19 @@ import {
 import { DEFAULT_USER_SETTINGS, generateSeedEvents } from './src/utils/mock-data';
 import { createViewingEvent, isDuplicateEvent } from './src/utils/event-normaliser';
 import { toDateKey } from './src/utils/analytics';
-import { syncWellbeingNotifications } from './src/utils/notifications';
+import {
+  syncWellbeingNotifications,
+  maybeSendGoalThresholdNotification,
+} from './src/utils/notifications';
+import { syncToDeviceVault } from './src/utils/device-vault';
+import { checkForAppUpdates, applyOtaUpdate, AppUpdateStatus } from './src/utils/app-updater';
 import { ScrollMeterLogo } from './src/components/PlatformBadge';
 import { OverviewScreen } from './src/screens/OverviewScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { SimulatorScreen } from './src/screens/SimulatorScreen';
 import { CreatorsScreen } from './src/screens/CreatorsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { OnboardingGoalScreen } from './src/screens/OnboardingGoalScreen';
 import { COLORS } from './src/theme/colors';
 
 type MobileTab = 'overview' | 'history' | 'simulator' | 'creators' | 'settings';
@@ -43,6 +51,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<MobileTab>('overview');
   const [historyPlatformFilter, setHistoryPlatformFilter] = useState<Platform | 'all'>('all');
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateStatus | null>(null);
 
   useEffect(() => {
     Promise.all([loadStoredEvents(), loadStoredSettings()]).then(([ev, st]) => {
@@ -50,13 +59,29 @@ export default function App() {
       setSettings(st);
       setLoading(false);
     });
+
+    checkForAppUpdates().then((status) => {
+      if (status.hasUpdate) setUpdateInfo(status);
+    });
   }, []);
 
   useEffect(() => {
     if (!loading) {
       saveStoredEvents(events, settings.retentionDays);
+
+      // Check 30/40m lost-time career goal notification
+      const todayKey = toDateKey(new Date());
+      const todaySeconds = events
+        .filter((e) => toDateKey(e.startedAt) === todayKey)
+        .reduce((acc, e) => acc + (e.watchSeconds || 0), 0);
+      maybeSendGoalThresholdNotification(Math.round(todaySeconds / 60), settings.goalProfile);
+
+      // Auto-sync to persistent Device Vault if user granted folder access
+      if (settings.deviceVaultUri) {
+        syncToDeviceVault(settings.deviceVaultUri, events, settings);
+      }
     }
-  }, [events, settings.retentionDays, loading]);
+  }, [events, settings.retentionDays, settings.deviceVaultUri, settings.goalProfile, loading]);
 
   useEffect(() => {
     if (!loading) {
@@ -66,6 +91,9 @@ export default function App() {
         dailyReportTime: settings.dailyReportTime,
         nightOwlModeEnabled: settings.nightOwlModeEnabled ?? true,
       });
+      if (settings.deviceVaultUri) {
+        syncToDeviceVault(settings.deviceVaultUri, events, settings);
+      }
     }
   }, [
     settings,
@@ -138,6 +166,37 @@ export default function App() {
     );
   }
 
+  // Show Career & Goal Onboarding on first install until completed
+  if (!settings.goalProfile?.onboardingCompleted) {
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        <OnboardingGoalScreen
+          initialGoal={settings.goalProfile}
+          onComplete={(goal: UserGoalProfile) =>
+            setSettings((prev) => ({ ...prev, goalProfile: goal }))
+          }
+          onRestoreVault={(uri, restoredEvents, restoredSettings) => {
+            setEvents(restoredEvents);
+            setSettings((prev) => ({
+              ...(restoredSettings || prev),
+              deviceVaultUri: uri,
+              goalProfile: {
+                ...(restoredSettings?.goalProfile || prev.goalProfile || {
+                  careerGoal: '',
+                  primarySkill: '',
+                  microHabit: '',
+                  alertThresholdMinutes: 30,
+                }),
+                onboardingCompleted: true,
+              },
+            }));
+          }}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -171,6 +230,25 @@ export default function App() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        {/* In-App Update Available Banner */}
+        {updateInfo?.hasUpdate && (
+          <TouchableOpacity
+            style={styles.updateBanner}
+            onPress={() => {
+              if (updateInfo.updateType === 'ota') {
+                applyOtaUpdate();
+              } else if (updateInfo.downloadUrl) {
+                Linking.openURL(updateInfo.downloadUrl);
+              }
+            }}
+          >
+            <ArrowDownCircle size={16} color="#000" />
+            <Text style={styles.updateBannerText}>
+              Update available ({updateInfo.latestVersion}) — Tap to update ScrollMeter
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {/* Active Screen */}
         <View style={styles.body}>
@@ -319,6 +397,20 @@ const styles = StyleSheet.create({
   statusText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  updateBanner: {
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  updateBannerText: {
+    color: '#000',
+    fontSize: 12,
+    fontWeight: '800',
   },
   body: {
     flex: 1,

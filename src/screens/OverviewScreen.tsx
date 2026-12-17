@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Clock,
   Sparkles,
+  Target,
 } from 'lucide-react-native';
 import { ViewingEvent, UserSettings, Platform } from '../types/scrollmeter';
 import {
@@ -91,6 +92,36 @@ export function OverviewScreen({
           <Text style={styles.trendText}>+{summary.trendVsLastWeekPercent}%</Text>
         </View>
       </View>
+
+      {/* Career & Goal Focus Card */}
+      {settings.goalProfile?.onboardingCompleted && (
+        <TouchableOpacity
+          style={styles.goalCard}
+          activeOpacity={0.8}
+          onPress={() => onNavigateTab('settings')}
+        >
+          <View style={styles.goalHeader}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Target size={15} color={COLORS.accent} />
+              <Text style={styles.goalTitle}>
+                {settings.goalProfile.careerGoal || 'Your Focus Goal'}
+              </Text>
+            </View>
+            <Text style={styles.goalThreshold}>
+              Alert at {settings.goalProfile.alertThresholdMinutes || 30}m
+            </Text>
+          </View>
+          {settings.goalProfile.primarySkill ? (
+            <Text style={styles.goalBody}>
+              Lost {Math.round(summary.estimatedSeconds / 60)}m today — you can{' '}
+              <Text style={{ color: COLORS.accent, fontWeight: '700' }}>
+                {settings.goalProfile.primarySkill}
+              </Text>{' '}
+              instead!
+            </Text>
+          ) : null}
+        </TouchableOpacity>
+      )}
 
       {/* Platform Breakdown Grid */}
       <View style={styles.platformGrid}>
@@ -442,4 +473,20 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   simCtaText: { color: '#000', fontSize: 14, fontWeight: '800' },
+  goalCard: {
+    backgroundColor: COLORS.bgPill,
+    borderWidth: 1,
+    borderColor: COLORS.accentBorder,
+    borderRadius: 16,
+    padding: 13,
+    gap: 5,
+  },
+  goalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  goalTitle: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '800' },
+  goalThreshold: { color: COLORS.accent, fontSize: 11, fontWeight: '700' },
+  goalBody: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 17 },
 });

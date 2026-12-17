@@ -8,6 +8,8 @@ import {
   Alert,
   Share,
   Platform as RNPlatform,
+  TextInput,
+  Linking,
   StyleSheet,
 } from 'react-native';
 import * as FileSystem from 'expo-file-system';
@@ -23,8 +25,12 @@ import {
   FileText,
   BellRing,
   Smartphone,
+  Target,
+  FolderSync,
+  ArrowDownCircle,
+  Layers,
 } from 'lucide-react-native';
-import { ViewingEvent, UserSettings, Platform } from '../types/scrollmeter';
+import { ViewingEvent, UserSettings, Platform, UserGoalProfile } from '../types/scrollmeter';
 import {
   eventsToCsv,
   exportEventsAsJson,
@@ -36,8 +42,20 @@ import { sendTestWellbeingNotification } from '../utils/notifications';
 import {
   isAndroidUsageTrackerAvailable,
   openAndroidUsageSettings,
+  openAndroidOverlaySettings,
+  openAndroidAccessibilitySettings,
   syncAndroidUsageEvents,
 } from '../utils/android-usage-tracker';
+import {
+  requestDeviceVaultFolder,
+  syncToDeviceVault,
+  restoreFromDeviceVault,
+} from '../utils/device-vault';
+import {
+  CURRENT_APP_VERSION,
+  checkForAppUpdates,
+  applyOtaUpdate,
+} from '../utils/app-updater';
 import { PlatformIcon, getPlatformLabel } from '../components/PlatformBadge';
 import { COLORS } from '../theme/colors';
 
@@ -193,7 +211,7 @@ export function SettingsScreen({
           onPress={async () => {
             const todayKey = toDateKey(new Date());
             const todayCount = events.filter((e) => toDateKey(e.startedAt) === todayKey).length;
-            const sent = await sendTestWellbeingNotification(todayCount);
+            const sent = await sendTestWellbeingNotification(todayCount, settings.goalProfile);
             if (sent) {
               notify('Sent local wellbeing notification!');
             } else {
@@ -205,21 +223,139 @@ export function SettingsScreen({
           }}
         >
           <BellRing size={15} color={COLORS.accent} />
-          <Text style={styles.actionBtnText}>Test Wellbeing Push Notification</Text>
+          <Text style={styles.actionBtnText}>Test Wellbeing & Goal Push Notification</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Real Android Usage Tracking */}
+      {/* Career & Life Goal Profile */}
       <View style={styles.card}>
         <View style={styles.rowGap}>
-          <Smartphone size={16} color={COLORS.accent} />
-          <Text style={styles.sectionTitle}>Android OS Usage Tracking</Text>
+          <Target size={16} color={COLORS.accent} />
+          <Text style={styles.sectionTitle}>Career Goal & Micro-Habit</Text>
+        </View>
+        <Text style={styles.settingDesc}>
+          When you lose 30–40 mins scrolling, ScrollMeter reminds you what to do instead:
+        </Text>
+
+        <TextInput
+          style={styles.input}
+          placeholder="Career Goal (e.g. Software Engineer)"
+          placeholderTextColor={COLORS.textDim}
+          value={settings.goalProfile?.careerGoal || ''}
+          onChangeText={(txt) =>
+            onUpdateSettings({
+              ...settings,
+              goalProfile: {
+                ...(settings.goalProfile || {
+                  careerGoal: '',
+                  primarySkill: '',
+                  microHabit: '',
+                  alertThresholdMinutes: 30,
+                  onboardingCompleted: true,
+                }),
+                careerGoal: txt,
+              },
+            })
+          }
+        />
+
+        <TextInput
+          style={styles.input}
+          placeholder="Skill / Goal to do instead (e.g. Learn English)"
+          placeholderTextColor={COLORS.textDim}
+          value={settings.goalProfile?.primarySkill || ''}
+          onChangeText={(txt) =>
+            onUpdateSettings({
+              ...settings,
+              goalProfile: {
+                ...(settings.goalProfile || {
+                  careerGoal: '',
+                  primarySkill: '',
+                  microHabit: '',
+                  alertThresholdMinutes: 30,
+                  onboardingCompleted: true,
+                }),
+                primarySkill: txt,
+              },
+            })
+          }
+        />
+
+        <TextInput
+          style={styles.input}
+          placeholder="Micro-habit (e.g. Practice 15 English words)"
+          placeholderTextColor={COLORS.textDim}
+          value={settings.goalProfile?.microHabit || ''}
+          onChangeText={(txt) =>
+            onUpdateSettings({
+              ...settings,
+              goalProfile: {
+                ...(settings.goalProfile || {
+                  careerGoal: '',
+                  primarySkill: '',
+                  microHabit: '',
+                  alertThresholdMinutes: 30,
+                  onboardingCompleted: true,
+                }),
+                microHabit: txt,
+              },
+            })
+          }
+        />
+
+        <View style={styles.retentionRow}>
+          {[30, 40, 60].map((mins) => {
+            const active = (settings.goalProfile?.alertThresholdMinutes || 30) === mins;
+            return (
+              <TouchableOpacity
+                key={mins}
+                style={[styles.retChip, active && styles.retChipActive]}
+                onPress={() =>
+                  onUpdateSettings({
+                    ...settings,
+                    goalProfile: {
+                      ...(settings.goalProfile || {
+                        careerGoal: '',
+                        primarySkill: '',
+                        microHabit: '',
+                        alertThresholdMinutes: 30,
+                        onboardingCompleted: true,
+                      }),
+                      alertThresholdMinutes: mins,
+                    },
+                  })
+                }
+              >
+                <Text style={[styles.retText, active && styles.retTextActive]}>
+                  Notify @ {mins}m
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Live Overlay & Real Android Usage Tracking */}
+      <View style={styles.card}>
+        <View style={styles.rowGap}>
+          <Layers size={16} color={COLORS.accent} />
+          <Text style={styles.sectionTitle}>Live Overlay & App Tracking (IG/YT/FB)</Text>
         </View>
         <Text style={styles.settingDesc}>
           {isAndroidUsageTrackerAvailable()
-            ? 'Native UsageStatsManager module detected. Sync real YouTube, Instagram, TikTok, and Facebook foreground time.'
-            : 'Includes native UsageStatsManager Kotlin module (plugins/withAndroidUsageTracker.js). Build an Android APK with EAS to sync real OS app usage.'}
+            ? 'Enable Overlay + Accessibility to show a floating counter badge on top of Instagram, YouTube, TikTok & Facebook.'
+            : 'Native Android Overlay & Accessibility module included. Build an Android APK to activate live in-app reel counting.'}
         </Text>
+
+        <View style={styles.btnGrid}>
+          <TouchableOpacity style={styles.actionBtn} onPress={openAndroidOverlaySettings}>
+            <Text style={styles.actionBtnText}>1. Top Overlay</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.actionBtn} onPress={openAndroidAccessibilitySettings}>
+            <Text style={styles.actionBtnText}>2. Reel Counter</Text>
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.btnGrid}>
           <TouchableOpacity
             style={styles.actionBtn}
@@ -227,14 +363,14 @@ export function SettingsScreen({
               const res = await syncAndroidUsageEvents();
               if (!res.available) {
                 Alert.alert(
-                  'Development Build Required',
-                  'Real Android UsageStatsManager tracking works in a standalone APK / Dev Build (eas build -p android). In Expo Go, use the Feed Simulator tab.'
+                  'APK Build Required',
+                  'Real Android tracking works in the built APK. Grant Top Overlay, Accessibility, and Usage Access.'
                 );
                 return;
               }
               if (!res.granted) {
                 Alert.alert(
-                  'Permission Required',
+                  'Usage Access Required',
                   'Please grant Usage Access to ScrollMeter in Android Settings.',
                   [
                     { text: 'Cancel', style: 'cancel' },
@@ -245,21 +381,107 @@ export function SettingsScreen({
               }
               if (res.events.length > 0) {
                 onImportEvents(res.events);
-                notify(`Synced ${res.events.length} Android usage events!`);
+                notify(`Synced ${res.events.length} Android reel/usage events!`);
               } else {
                 notify('No new short-form app usage recorded today.');
               }
             }}
           >
             <RefreshCw size={14} color={COLORS.accent} />
-            <Text style={styles.actionBtnText}>Sync Android Stats</Text>
+            <Text style={styles.actionBtnText}>Sync Live Stats</Text>
           </TouchableOpacity>
-          {isAndroidUsageTrackerAvailable() && (
-            <TouchableOpacity style={styles.actionBtn} onPress={openAndroidUsageSettings}>
-              <Text style={styles.actionBtnText}>Usage Access</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity style={styles.actionBtn} onPress={openAndroidUsageSettings}>
+            <Text style={styles.actionBtnText}>3. Usage Access</Text>
+          </TouchableOpacity>
         </View>
+      </View>
+
+      {/* Persistent Device Vault (Survives Uninstall) */}
+      <View style={styles.card}>
+        <View style={styles.rowGap}>
+          <FolderSync size={16} color={COLORS.accent} />
+          <Text style={styles.sectionTitle}>Device Vault (Survives Uninstall)</Text>
+        </View>
+        <Text style={styles.settingDesc}>
+          {settings.deviceVaultUri
+            ? 'Auto-saving all logs & goals to your chosen phone folder. Your data stays safe even if you uninstall the app.'
+            : 'Choose a folder on your phone (e.g. Documents or Downloads) to keep your data safe if you ever uninstall ScrollMeter.'}
+        </Text>
+        <View style={styles.btnGrid}>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={async () => {
+              const uri = await requestDeviceVaultFolder();
+              if (!uri) return;
+              const nextSettings = { ...settings, deviceVaultUri: uri };
+              onUpdateSettings(nextSettings);
+              const ok = await syncToDeviceVault(uri, events, nextSettings);
+              if (ok) notify('Device Vault folder linked & synced!');
+            }}
+          >
+            <FolderSync size={14} color={COLORS.accent} />
+            <Text style={styles.actionBtnText}>
+              {settings.deviceVaultUri ? 'Change Folder' : 'Allow Storage'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={async () => {
+              const uri = settings.deviceVaultUri || (await requestDeviceVaultFolder());
+              if (!uri) return;
+              const res = await restoreFromDeviceVault(uri);
+              if (res.success && res.events) {
+                onImportEvents(res.events);
+                if (res.settings) onUpdateSettings({ ...res.settings, deviceVaultUri: uri });
+                notify(`Restored ${res.events.length} events from Device Vault!`);
+              } else {
+                Alert.alert('Restore Notice', res.error || 'No vault found in folder.');
+              }
+            }}
+          >
+            <Upload size={14} color="#fff" />
+            <Text style={styles.actionBtnText}>Restore Vault</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* App Updates */}
+      <View style={styles.card}>
+        <View style={styles.rowGap}>
+          <ArrowDownCircle size={16} color={COLORS.accent} />
+          <Text style={styles.sectionTitle}>App Version & Updates (v{CURRENT_APP_VERSION})</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.actionBtnFull}
+          onPress={async () => {
+            const status = await checkForAppUpdates();
+            if (!status.hasUpdate) {
+              Alert.alert('Up to Date', `You are running the latest version (v${CURRENT_APP_VERSION}).`);
+              return;
+            }
+            Alert.alert(
+              'Update Available',
+              status.releaseNotes || `New version ${status.latestVersion} is ready!`,
+              [
+                { text: 'Later', style: 'cancel' },
+                {
+                  text: 'Update Now',
+                  onPress: () => {
+                    if (status.updateType === 'ota') {
+                      applyOtaUpdate();
+                    } else if (status.downloadUrl) {
+                      Linking.openURL(status.downloadUrl);
+                    }
+                  },
+                },
+              ]
+            );
+          }}
+        >
+          <ArrowDownCircle size={15} color={COLORS.accent} />
+          <Text style={styles.actionBtnText}>Check for App Updates</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Monitored Platforms */}
@@ -497,4 +719,14 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   dangerBtnText: { color: COLORS.rose, fontSize: 12, fontWeight: '700' },
+  input: {
+    backgroundColor: COLORS.bgCardDark,
+    borderWidth: 1,
+    borderColor: COLORS.borderCard,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: COLORS.textPrimary,
+    fontSize: 13,
+  },
 });

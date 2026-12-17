@@ -9,9 +9,22 @@ export interface NativeAppUsageStat {
   lastTimeUsed: number;
 }
 
+export interface LiveAccessibilityCounts {
+  youtube: number;
+  instagram: number;
+  tiktok: number;
+  facebook: number;
+  total: number;
+}
+
 interface ScrollMeterUsageModuleType {
   hasUsagePermission(): Promise<boolean>;
   openUsageAccessSettings(): void;
+  hasOverlayPermission(): Promise<boolean>;
+  openOverlaySettings(): void;
+  isAccessibilityEnabled(): Promise<boolean>;
+  openAccessibilitySettings(): void;
+  getLiveAccessibilityCounts(): Promise<LiveAccessibilityCounts>;
   getDailyShortFormUsage(): Promise<NativeAppUsageStat[]>;
 }
 
@@ -22,49 +35,100 @@ export function isAndroidUsageTrackerAvailable(): boolean {
   return RNPlatform.OS === 'android' && !!NativeUsageModule;
 }
 
-export async function checkAndroidUsagePermission(): Promise<boolean> {
-  if (!NativeUsageModule) return false;
+export async function checkAndroidPermissionsStatus(): Promise<{
+  available: boolean;
+  usageGranted: boolean;
+  overlayGranted: boolean;
+  accessibilityGranted: boolean;
+}> {
+  if (!NativeUsageModule) {
+    return {
+      available: false,
+      usageGranted: false,
+      overlayGranted: false,
+      accessibilityGranted: false,
+    };
+  }
   try {
-    return await NativeUsageModule.hasUsagePermission();
+    const [usageGranted, overlayGranted, accessibilityGranted] = await Promise.all([
+      NativeUsageModule.hasUsagePermission(),
+      NativeUsageModule.hasOverlayPermission(),
+      NativeUsageModule.isAccessibilityEnabled(),
+    ]);
+    return { available: true, usageGranted, overlayGranted, accessibilityGranted };
   } catch {
-    return false;
+    return {
+      available: true,
+      usageGranted: false,
+      overlayGranted: false,
+      accessibilityGranted: false,
+    };
   }
 }
 
 export function openAndroidUsageSettings(): void {
-  if (NativeUsageModule) {
-    NativeUsageModule.openUsageAccessSettings();
-  }
+  NativeUsageModule?.openUsageAccessSettings();
 }
 
-/**
- * Queries real Android UsageStatsManager foreground usage for YouTube, Instagram,
- * TikTok, and Facebook, and converts them into ScrollMeter ViewingEvents.
- */
+export function openAndroidOverlaySettings(): void {
+  NativeUsageModule?.openOverlaySettings();
+}
+
+export function openAndroidAccessibilitySettings(): void {
+  NativeUsageModule?.openAccessibilitySettings();
+}
+
 export async function syncAndroidUsageEvents(): Promise<{
   available: boolean;
   granted: boolean;
   events: ViewingEvent[];
   stats: NativeAppUsageStat[];
+  liveCounts: LiveAccessibilityCounts;
 }> {
+  const emptyCounts: LiveAccessibilityCounts = {
+    youtube: 0,
+    instagram: 0,
+    tiktok: 0,
+    facebook: 0,
+    total: 0,
+  };
+
   if (!NativeUsageModule) {
-    return { available: false, granted: false, events: [], stats: [] };
+    return { available: false, granted: false, events: [], stats: [], liveCounts: emptyCounts };
   }
 
-  const granted = await checkAndroidUsagePermission();
+  const liveCounts = await NativeUsageModule.getLiveAccessibilityCounts().catch(() => emptyCounts);
+  const granted = await NativeUsageModule.hasUsagePermission().catch(() => false);
+  const events: ViewingEvent[] = [];
+  const dayKey = new Date().toISOString().slice(0, 10);
+
+  // 1. Sync live Accessibility reel scroll counts first
+  for (const plat of ['youtube', 'instagram', 'tiktok', 'facebook'] as Platform[]) {
+    const count = liveCounts[plat] || 0;
+    for (let i = 0; i < Math.min(count, 50); i++) {
+      events.push(
+        createViewingEvent({
+          platform: plat,
+          contentId: `live_scroll_${plat}_${dayKey}_${i}`,
+          creatorName: `${plat.toUpperCase()} Live Reel`,
+          title: `Scrolled ${plat} reel #${i + 1}`,
+          watchSeconds: 24,
+          startedAt: Date.now(),
+          detectionConfidence: 'high',
+        })
+      );
+    }
+  }
+
   if (!granted) {
-    return { available: true, granted: false, events: [], stats: [] };
+    return { available: true, granted: false, events, stats: [], liveCounts };
   }
 
   const stats = await NativeUsageModule.getDailyShortFormUsage();
-  const events: ViewingEvent[] = [];
-
   for (const item of stats) {
     if (item.totalForegroundSeconds < 5) continue;
-    // Estimate ~28s average per short-form session chunk when importing OS app foreground stats
     const estimatedReels = Math.max(1, Math.round(item.totalForegroundSeconds / 28));
     const perEventSec = Math.max(5, Math.round(item.totalForegroundSeconds / estimatedReels));
-    const dayKey = new Date().toISOString().slice(0, 10);
 
     for (let i = 0; i < Math.min(estimatedReels, 25); i++) {
       events.push(
@@ -81,5 +145,5 @@ export async function syncAndroidUsageEvents(): Promise<{
     }
   }
 
-  return { available: true, granted: true, events, stats };
+  return { available: true, granted: true, events, stats, liveCounts };
 }
