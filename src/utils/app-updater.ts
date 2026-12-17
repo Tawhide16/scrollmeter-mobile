@@ -3,7 +3,7 @@ import * as Updates from 'expo-updates';
 import pkg from '../../package.json';
 
 export const CURRENT_APP_VERSION = pkg.version || '1.0.0';
-const GITHUB_RELEASE_API = 'https://api.github.com/repos/Tawhide16/scrollmeter/releases/latest';
+const GITHUB_RELEASE_API = 'https://api.github.com/repos/Tawhide16/scrollmeter-mobile/releases/latest';
 
 export interface AppUpdateStatus {
   hasUpdate: boolean;
