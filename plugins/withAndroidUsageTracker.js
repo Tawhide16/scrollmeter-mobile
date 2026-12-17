@@ -10,7 +10,7 @@ const ACCESSIBILITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
     android:canRetrieveWindowContent="false"
     android:description="@string/accessibility_service_description"
     android:notificationTimeout="300"
-    android:packageNames="com.google.android.youtube,com.instagram.android,com.zhiliaoapp.musically,com.ss.android.ugc.trill,com.facebook.katana" />
+    android:packageNames="com.google.android.youtube,com.instagram.android,com.zhiliaoapp.musically,com.ss.android.ugc.trill,com.facebook.katana,com.facebook.lite" />
 `;
 
 const KOTLIN_ACCESSIBILITY_SERVICE = `package com.scrollmeter.mobile
@@ -47,7 +47,8 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     "com.instagram.android" to "instagram",
     "com.zhiliaoapp.musically" to "tiktok",
     "com.ss.android.ugc.trill" to "tiktok",
-    "com.facebook.katana" to "facebook"
+    "com.facebook.katana" to "facebook",
+    "com.facebook.lite" to "facebook"
   )
 
   override fun onServiceConnected() {
@@ -71,13 +72,13 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     activePlatform = platform
     val now = System.currentTimeMillis()
 
-    if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && now - lastScrollTime > 2400L) {
+    if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && now - lastScrollTime > 2200L) {
       lastScrollTime = now
-      val totalToday = incrementReelCount(platform)
-      handler.post { showOrUpdateOverlay(platform, totalToday) }
+      val counts = incrementReelCount(platform)
+      handler.post { showOrUpdateOverlay(platform, counts.first, counts.second) }
     } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-      val totalToday = getTotalTodayCount()
-      handler.post { showOrUpdateOverlay(platform, totalToday) }
+      val counts = getTodayCounts(platform)
+      handler.post { showOrUpdateOverlay(platform, counts.first, counts.second) }
     }
   }
 
@@ -85,7 +86,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
   }
 
-  private fun incrementReelCount(platform: String): Int {
+  private fun incrementReelCount(platform: String): Pair<Int, Int> {
     val prefs = getSharedPreferences("scrollmeter_native_prefs", Context.MODE_PRIVATE)
     val day = todayKey()
     val savedDay = prefs.getString("day_key", "")
@@ -101,16 +102,17 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     editor.putInt("count_total", nextTotal)
     editor.putLong("last_updated", System.currentTimeMillis())
     editor.apply()
-    return nextTotal
+    return Pair(nextPlat, nextTotal)
   }
 
-  private fun getTotalTodayCount(): Int {
+  private fun getTodayCounts(platform: String): Pair<Int, Int> {
     val prefs = getSharedPreferences("scrollmeter_native_prefs", Context.MODE_PRIVATE)
     val day = todayKey()
-    return if (prefs.getString("day_key", "") == day) prefs.getInt("count_total", 0) else 0
+    if (prefs.getString("day_key", "") != day) return Pair(0, 0)
+    return Pair(prefs.getInt("count_" + platform, 0), prefs.getInt("count_total", 0))
   }
 
-  private fun showOrUpdateOverlay(platform: String, count: Int) {
+  private fun showOrUpdateOverlay(platform: String, platCount: Int, totalCount: Int) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
       return
     }
@@ -159,8 +161,13 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
       } catch (_: Exception) {}
     }
 
-    val label = platform.replaceFirstChar { it.uppercase() }
-    badgeTextView?.text = "▶ $count Reels · $label"
+    val label = when (platform) {
+      "youtube" -> "YouTube Shorts"
+      "instagram" -> "Instagram Reels"
+      "facebook" -> "Facebook Reels"
+      else -> "TikTok"
+    }
+    badgeTextView?.text = "▶ $platCount $label · $totalCount total"
   }
 
   private fun hideOverlay() {
