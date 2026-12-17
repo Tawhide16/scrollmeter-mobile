@@ -6,6 +6,7 @@ import {
   TextInput,
   TouchableOpacity,
   Alert,
+  Share,
   StyleSheet,
 } from 'react-native';
 import {
@@ -23,6 +24,7 @@ import {
   Sun,
   Sunset,
   Moon,
+  Share2,
 } from 'lucide-react-native';
 import { ViewingEvent, Platform } from '../types/scrollmeter';
 import {
@@ -156,7 +158,18 @@ export function HistoryScreen({
 
           {/* Hours Lost Hero */}
           <View style={styles.card}>
-            <Text style={styles.cardSub}>{analytics.subtitle}</Text>
+            <View style={styles.cardHeader}>
+              <Text style={styles.cardSub}>{analytics.subtitle}</Text>
+              <TouchableOpacity
+                onPress={() =>
+                  Share.share({
+                    message: `ScrollMeter (${analytics.title}): ${analytics.totalReels} short videos (${analytics.watchTimeFormatted}) · Burnout Risk: ${burnoutRisk.level} (${burnoutRisk.score}/100)`,
+                  })
+                }
+              >
+                <Share2 size={15} color={COLORS.accent} />
+              </TouchableOpacity>
+            </View>
             <Text style={styles.hoursLostHero}>{analytics.hoursLostText}</Text>
             <Text style={styles.hoursSub}>
               {analytics.totalReels} short videos · {analytics.watchTimeFormatted} ·{' '}
