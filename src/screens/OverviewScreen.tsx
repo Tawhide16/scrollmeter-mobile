@@ -107,9 +107,12 @@ export function OverviewScreen({
                 {settings.goalProfile.careerGoal || 'Your Focus Goal'}
               </Text>
             </View>
-            <Text style={styles.goalThreshold}>
-              Alert at {settings.goalProfile.alertThresholdMinutes || 30}m
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.goalThreshold}>
+                Alert at {settings.goalProfile.alertThresholdMinutes || 30}m
+              </Text>
+              <Text style={styles.goalEditLink}>Edit →</Text>
+            </View>
           </View>
           {settings.goalProfile.primarySkill ? (
             <Text style={styles.goalBody}>
@@ -488,5 +491,6 @@ const styles = StyleSheet.create({
   },
   goalTitle: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '800' },
   goalThreshold: { color: COLORS.accent, fontSize: 11, fontWeight: '700' },
+  goalEditLink: { color: COLORS.textMuted, fontSize: 11, fontWeight: '600' },
   goalBody: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 17 },
 });
