@@ -268,7 +268,9 @@ export function SimulatorScreen({
           </View>
           <View style={styles.badgeRight}>
             <PlatformIcon platform={platform} size={14} />
-            <Text style={styles.badgeRightText}>{getPlatformLabel(platform)}</Text>
+            <Text style={styles.badgeRightText}>
+              {getPlatformLabel(platform)} ({(videoIndex % playlist.length) + 1}/{playlist.length})
+            </Text>
           </View>
         </View>
 
