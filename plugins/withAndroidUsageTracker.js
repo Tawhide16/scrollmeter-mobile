@@ -1,4 +1,4 @@
-const { withAndroidManifest, withDangerousMod } = require('@expo/config-plugins');
+const { withAndroidManifest, withDangerousMod, withMainApplication } = require('@expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
 
@@ -462,6 +462,26 @@ function withAndroidUsageTracker(config) {
       return cfg;
     },
   ]);
+
+  config = withMainApplication(config, async (cfg) => {
+    let contents = cfg.modResults.contents;
+    if (!contents.includes('ScrollMeterUsagePackage')) {
+      // Kotlin MainApplication.kt (Expo SDK 50+)
+      if (contents.includes('PackageList(this).packages.apply')) {
+        contents = contents.replace(
+          'PackageList(this).packages.apply {',
+          'PackageList(this).packages.apply {\n              add(ScrollMeterUsagePackage())'
+        );
+      } else if (contents.includes('PackageList(this).packages')) {
+        contents = contents.replace(
+          'return PackageList(this).packages',
+          'return PackageList(this).packages.apply {\n            add(ScrollMeterUsagePackage())\n          }'
+        );
+      }
+    }
+    cfg.modResults.contents = contents;
+    return cfg;
+  });
 
   return config;
 }
