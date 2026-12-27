@@ -30,7 +30,7 @@ import { COLORS } from '../theme/colors';
 interface OverviewScreenProps {
   events: ViewingEvent[];
   settings: UserSettings;
-  onNavigateTab: (tab: 'overview' | 'history' | 'simulator' | 'creators' | 'settings') => void;
+  onNavigateTab: (tab: 'overview' | 'goals' | 'history' | 'simulator' | 'creators' | 'settings') => void;
   onSelectPlatformFilter: (platform: Platform) => void;
   onToggleDailyReport: () => void;
 }

@@ -391,7 +391,7 @@ function withAndroidUsageTracker(config) {
 
     const app = manifest.application?.[0];
     if (app) {
-      app.$['android:allowBackup'] = 'true';
+      app.$['android:allowBackup'] = 'false';
       app.service = app.service || [];
       const hasSvc = app.service.some(
         (s) => s.$['android:name'] === '.ScrollMeterAccessibilityService'

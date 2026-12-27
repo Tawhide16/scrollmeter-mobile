@@ -13,7 +13,7 @@ import {
   Home,
   BarChart3,
   PlaySquare,
-  Users,
+  Target,
   Settings as SettingsIcon,
   ArrowDownCircle,
 } from 'lucide-react-native';
@@ -39,11 +39,12 @@ import { OverviewScreen } from './src/screens/OverviewScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { SimulatorScreen } from './src/screens/SimulatorScreen';
 import { CreatorsScreen } from './src/screens/CreatorsScreen';
+import { GoalsScreen } from './src/screens/GoalsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { OnboardingGoalScreen } from './src/screens/OnboardingGoalScreen';
 import { COLORS } from './src/theme/colors';
 
-type MobileTab = 'overview' | 'history' | 'simulator' | 'creators' | 'settings';
+type MobileTab = 'overview' | 'history' | 'goals' | 'simulator' | 'creators' | 'settings';
 
 export default function App() {
   const [events, setEvents] = useState<ViewingEvent[]>([]);
@@ -289,6 +290,8 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'goals' && <GoalsScreen />}
+
           {activeTab === 'creators' && <CreatorsScreen events={events} />}
 
           {activeTab === 'settings' && (
@@ -307,9 +310,9 @@ export default function App() {
         <View style={styles.tabBar}>
           {[
             { id: 'overview', label: 'Overview', icon: Home },
+            { id: 'goals', label: 'Goals', icon: Target },
             { id: 'history', label: 'History', icon: BarChart3 },
             { id: 'simulator', label: 'Simulator', icon: PlaySquare },
-            { id: 'creators', label: 'Creators', icon: Users },
             { id: 'settings', label: 'Settings', icon: SettingsIcon },
           ].map((tab) => {
             const active = activeTab === tab.id;
