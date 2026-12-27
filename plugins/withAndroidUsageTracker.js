@@ -101,8 +101,12 @@ object ShortVideoDetectorRegistry {
     // Verified on device: fb_feed.xml -> "Reel. Swipe up to see more." or "Reels" header + full-screen ViewPager/RecyclerView
     "facebook" to AppDetectionRule(
       platform = "facebook",
-      requiredContentDescs = listOf("Reel. Swipe up to see more.", "Reels"),
-      blockedContentDescs = listOf("Write a comment", "Add a comment"),
+      requiredContentDescs = listOf(
+        "Reel. Swipe up to see more.",
+        "Reels",
+        "Like button. Double tap and hold to react."
+      ),
+      blockedContentDescs = listOf("Write a comment"),
       requireFullScreenPager = true
     ),
     // TikTok (not installed on test device; structural pager rule)
@@ -397,13 +401,17 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         return
       }
 
-      if (!foundRequiredId && viewId.isNotEmpty() && rule.requiredViewIds.any { viewId == it }) {
-        foundRequiredId = true
+      if (visible && !foundRequiredId && viewId.isNotEmpty() && rule.requiredViewIds.any { viewId == it }) {
+        node.getBoundsInScreen(rect)
+        if (rect.width() >= minPagerWidth && rect.height() >= minPagerHeight) {
+          foundRequiredId = true
+        }
       }
-      if (!foundRequiredDesc && desc.isNotEmpty()) {
+      if (visible && !foundRequiredDesc && desc.isNotEmpty()) {
         if (desc.contains("Swipe up to see more", ignoreCase = true) ||
+          desc.equals("Like button. Double tap and hold to react.", ignoreCase = true) ||
           (node.isSelected && desc.contains("Reels", ignoreCase = true)) ||
-          (rule.requiredContentDescs.any { desc.equals(it, ignoreCase = true) } &&
+          (desc.equals("Reels", ignoreCase = true) &&
             run { node.getBoundsInScreen(rect); rect.top < 250 })
         ) {
           foundRequiredDesc = true
@@ -463,11 +471,25 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
           accumulatedScrollDelta = 0
           return true
         }
+        return false
+      }
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || event.scrollDeltaY == 0) {
+        return false
+      }
+    }
+
+    // Case 2: Fallback when fromIndex is -1 or unchanged — measure scrollDeltaY (API 28+) or scrollY delta
+    val minSwipePx = (resources.displayMetrics.heightPixels * 0.20f).toInt()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && event.scrollDeltaY != 0) {
+      accumulatedScrollDelta += abs(event.scrollDeltaY)
+      if (accumulatedScrollDelta >= minSwipePx && now - lastCountedAtMs >= 350L) {
+        accumulatedScrollDelta = 0
+        lastCountedAtMs = now
+        return true
       }
       return false
     }
 
-    // Case 2: Fallback when fromIndex is -1 — measure meaningful vertical swipe delta
     val sy = event.scrollY
     if (sy >= 0) {
       if (lastScrollY < 0) {
@@ -477,8 +499,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
       val dy = abs(sy - lastScrollY)
       lastScrollY = sy
       accumulatedScrollDelta += dy
-      val minSwipePx = (resources.displayMetrics.heightPixels * 0.25f).toInt()
-      if (accumulatedScrollDelta >= minSwipePx && now - lastCountedAtMs >= 450L) {
+      if (accumulatedScrollDelta >= minSwipePx && now - lastCountedAtMs >= 400L) {
         accumulatedScrollDelta = 0
         lastCountedAtMs = now
         return true
