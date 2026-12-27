@@ -1,5 +1,9 @@
 import { Platform as RNPlatform } from 'react-native';
-import * as FileSystem from 'expo-file-system';
+import {
+  StorageAccessFramework,
+  readAsStringAsync,
+  writeAsStringAsync,
+} from 'expo-file-system/legacy';
 import { ViewingEvent, UserSettings } from '../types/scrollmeter';
 import { validateImportPayload } from './export-helpers';
 
@@ -18,11 +22,8 @@ interface DeviceVaultPayload {
  */
 export async function requestDeviceVaultFolder(): Promise<string | null> {
   if (RNPlatform.OS !== 'android') return null;
-  const SAF = (FileSystem as any).StorageAccessFramework;
-  if (!SAF) return null;
-
   try {
-    const perms = await SAF.requestDirectoryPermissionsAsync();
+    const perms = await StorageAccessFramework.requestDirectoryPermissionsAsync();
     if (perms.granted && perms.directoryUri) {
       return perms.directoryUri;
     }
@@ -43,15 +44,16 @@ export async function syncToDeviceVault(
   settings: UserSettings
 ): Promise<boolean> {
   if (RNPlatform.OS !== 'android' || !directoryUri) return false;
-  const SAF = (FileSystem as any).StorageAccessFramework;
-  if (!SAF) return false;
-
   try {
-    const existingFiles: string[] = await SAF.readDirectoryAsync(directoryUri);
+    const existingFiles = await StorageAccessFramework.readDirectoryAsync(directoryUri);
     let targetUri = existingFiles.find((u) => decodeURIComponent(u).endsWith(VAULT_FILENAME));
 
     if (!targetUri) {
-      targetUri = await SAF.createFileAsync(directoryUri, VAULT_FILENAME, 'application/json');
+      targetUri = await StorageAccessFramework.createFileAsync(
+        directoryUri,
+        VAULT_FILENAME,
+        'application/json'
+      );
     }
     if (!targetUri) return false;
 
@@ -62,7 +64,7 @@ export async function syncToDeviceVault(
       settings,
     };
 
-    await FileSystem.writeAsStringAsync(targetUri, JSON.stringify(payload, null, 2));
+    await writeAsStringAsync(targetUri, JSON.stringify(payload, null, 2));
     return true;
   } catch (err) {
     console.warn('Failed to sync to device vault:', err);
@@ -83,11 +85,8 @@ export async function restoreFromDeviceVault(directoryUri: string): Promise<{
   if (RNPlatform.OS !== 'android' || !directoryUri) {
     return { success: false, error: 'Device Vault folder restore is supported on Android.' };
   }
-  const SAF = (FileSystem as any).StorageAccessFramework;
-  if (!SAF) return { success: false, error: 'StorageAccessFramework unavailable.' };
-
   try {
-    const files: string[] = await SAF.readDirectoryAsync(directoryUri);
+    const files = await StorageAccessFramework.readDirectoryAsync(directoryUri);
     const vaultUri = files.find((u) => decodeURIComponent(u).endsWith(VAULT_FILENAME));
     if (!vaultUri) {
       return {
@@ -96,7 +95,7 @@ export async function restoreFromDeviceVault(directoryUri: string): Promise<{
       };
     }
 
-    const raw = await FileSystem.readAsStringAsync(vaultUri);
+    const raw = await readAsStringAsync(vaultUri);
     const parsed = JSON.parse(raw);
     const validation = validateImportPayload(parsed);
     if (!validation.isValid || !validation.data) {
@@ -108,7 +107,7 @@ export async function restoreFromDeviceVault(directoryUri: string): Promise<{
       events: validation.data,
       settings: parsed.settings as UserSettings | undefined,
     };
-  } catch (err) {
+  } catch {
     return { success: false, error: 'Could not read Device Vault file.' };
   }
 }

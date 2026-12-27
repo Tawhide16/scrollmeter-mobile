@@ -10,6 +10,8 @@ interface GoalAlarmNativeType {
     title: string,
     note: string,
     priority: string,
+    dateStr: string,
+    timeStr: string,
     triggerAtMs: number,
     voiceUri: string
   ): Promise<boolean>;
@@ -121,6 +123,8 @@ export async function syncGoalTaskAlarm(task: GoalTask): Promise<void> {
       task.title,
       task.note || '',
       task.priority,
+      task.dateStr,
+      task.timeStr,
       triggerMs,
       task.voiceUri || ''
     );
@@ -135,7 +139,7 @@ export async function syncGoalTaskAlarm(task: GoalTask): Promise<void> {
         content: {
           title:
             task.priority === 'important'
-              ? `📞 Goal Call Reminder: ${task.title}`
+              ? `Goal Call Reminder: ${task.title}`
               : `Goal Reminder: ${task.title}`,
           body: task.note || 'Tap to open your Goals list',
           sound: true,

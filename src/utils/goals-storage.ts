@@ -1,24 +1,22 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as FileSystem from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { GoalTask } from '../types/goals';
+
 export { computeGoalTriggerTime, formatTimeDisplay } from './goal-time';
 
 const GOALS_STORAGE_KEY = 'scrollmeter_private_goal_tasks_v1';
 
-function getVoicesDir(): string | null {
+export function getPrivateVoicesDir(): Directory | null {
   if (Platform.OS === 'web') return null;
-  const docDir = (FileSystem as any).documentDirectory as string | undefined;
-  if (!docDir) return null;
-  return `${docDir}goal_voices/`;
+  return new Directory(Paths.document, 'goal_voices');
 }
 
-export async function ensurePrivateVoicesDir(): Promise<string | null> {
-  const dir = getVoicesDir();
+export function ensurePrivateVoicesDir(): Directory | null {
+  const dir = getPrivateVoicesDir();
   if (!dir) return null;
-  const info = await FileSystem.getInfoAsync(dir);
-  if (!info.exists) {
-    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+  if (!dir.exists) {
+    dir.create({ intermediates: true, idempotent: true });
   }
   return dir;
 }
@@ -44,9 +42,9 @@ export async function saveGoalTasks(tasks: GoalTask[]): Promise<void> {
 }
 
 /**
- * Copies a picked or recorded audio file into app-private storage
- * (FileSystem.documentDirectory/goal_voices/) so no external app can access it
- * and it is automatically deleted when the app is uninstalled.
+ * Copies a picked or recorded audio file into app-private document storage
+ * (Paths.document/goal_voices/) using the modern expo-file-system File/Directory API.
+ * Survives cache clears and is deleted automatically on uninstall.
  */
 export async function copyAudioToAppPrivateStorage(
   sourceUri: string,
@@ -54,23 +52,24 @@ export async function copyAudioToAppPrivateStorage(
   extHint: string = 'm4a'
 ): Promise<string> {
   if (Platform.OS === 'web') return sourceUri;
-  const dir = await ensurePrivateVoicesDir();
+  const dir = ensurePrivateVoicesDir();
   if (!dir) return sourceUri;
 
   const cleanExt = extHint.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'm4a';
-  const destUri = `${dir}voice_${taskId}_${Date.now()}.${cleanExt}`;
-  await FileSystem.copyAsync({ from: sourceUri, to: destUri });
-  return destUri;
+  const destFile = new File(dir, `voice_${taskId}_${Date.now()}.${cleanExt}`);
+  const srcFile = new File(sourceUri);
+  srcFile.copy(destFile);
+  return destFile.uri;
 }
 
 export async function deletePrivateVoiceFile(voiceUri?: string): Promise<void> {
   if (!voiceUri || Platform.OS === 'web') return;
   try {
-    const dir = getVoicesDir();
-    if (dir && voiceUri.startsWith(dir)) {
-      const info = await FileSystem.getInfoAsync(voiceUri);
-      if (info.exists) {
-        await FileSystem.deleteAsync(voiceUri, { idempotent: true });
+    const dir = getPrivateVoicesDir();
+    if (dir && voiceUri.startsWith(dir.uri)) {
+      const f = new File(voiceUri);
+      if (f.exists) {
+        f.delete();
       }
     }
   } catch (err) {

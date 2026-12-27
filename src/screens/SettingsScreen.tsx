@@ -13,7 +13,7 @@ import {
   AppState,
   StyleSheet,
 } from 'react-native';
-import * as FileSystem from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import {
@@ -125,16 +125,15 @@ export function SettingsScreen({
         notify(`Prepared ${filename}`);
         return;
       }
-      const baseDir = (FileSystem as any).documentDirectory || (FileSystem as any).cacheDirectory;
-      const uri = `${baseDir}${filename}`;
-      await FileSystem.writeAsStringAsync(uri, content);
+      const outFile = new File(Paths.cache, filename);
+      outFile.write(content);
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType });
+        await Sharing.shareAsync(outFile.uri, { mimeType });
       } else {
         await Share.share({ message: content, title: filename });
       }
       notify(`Exported ${filename}`);
-    } catch (err) {
+    } catch {
       Alert.alert('Export Error', 'Could not export file on this device.');
     }
   };
@@ -147,7 +146,7 @@ export function SettingsScreen({
       });
       if (result.canceled || !result.assets?.[0]) return;
       const fileUri = result.assets[0].uri;
-      const rawText = await FileSystem.readAsStringAsync(fileUri);
+      const rawText = await new File(fileUri).text();
       const parsed = JSON.parse(rawText);
       const validation = validateImportPayload(parsed);
       if (!validation.isValid || !validation.data) {
@@ -621,7 +620,7 @@ export function SettingsScreen({
         <View style={styles.btnGrid}>
           <TouchableOpacity style={styles.secondaryBtn} onPress={onResetSeed}>
             <RefreshCw size={14} color={COLORS.textSecondary} />
-            <Text style={styles.secondaryBtnText}>Reset Demo Data</Text>
+            <Text style={styles.secondaryBtnText}>Load Demo Data</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

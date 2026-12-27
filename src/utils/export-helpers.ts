@@ -66,14 +66,14 @@ export function generateMarkdownReport(events: ViewingEvent[], summary: DailySum
   const formattedDuration = formatHoursAndMinutes(totalSeconds);
   const topCreators = getTopCreators(events, 5);
 
-  let md = `# 📱 ScrollMeter Digital Wellbeing Report\n\n`;
+  let md = `# ScrollMeter Digital Wellbeing Report\n\n`;
   md += `**Report Generated:** ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}\n\n`;
-  md += `## 📊 Overview\n\n`;
+  md += `## Overview\n\n`;
   md += `- **Total Monitored Videos:** ${events.length}\n`;
   md += `- **Estimated Time Spent:** ${formattedDuration} (${totalSeconds} seconds)\n`;
   md += `- **Daily Total Videos:** ${summary.total}\n\n`;
 
-  md += `## 🌐 Platform Breakdown\n\n`;
+  md += `## Platform Breakdown\n\n`;
   md += `| Platform | Video Count |\n`;
   md += `| :--- | :--- |\n`;
   for (const [platform, count] of Object.entries(summary.platformBreakdown)) {
@@ -83,7 +83,7 @@ export function generateMarkdownReport(events: ViewingEvent[], summary: DailySum
   md += `\n`;
 
   if (topCreators.length > 0) {
-    md += `## 🏆 Top Creators\n\n`;
+    md += `## Top Creators\n\n`;
     md += `| Creator | Total Views | Total Time |\n`;
     md += `| :--- | :--- | :--- |\n`;
     for (const c of topCreators) {

@@ -1,25 +1,27 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ViewingEvent, UserSettings, Platform } from '../types/scrollmeter';
-import { DEFAULT_USER_SETTINGS, generateSeedEvents } from './mock-data';
+import { DEFAULT_USER_SETTINGS } from './mock-data';
 
 const STORAGE_KEY_EVENTS = 'scrollmeter_mobile_events_v1';
 const STORAGE_KEY_SETTINGS = 'scrollmeter_mobile_settings_v1';
 
+/**
+ * Loads stored viewing events. Never seeds fake/demo data for real users;
+ * returns an empty array on fresh install or after "Delete All".
+ */
 export async function loadStoredEvents(): Promise<ViewingEvent[]> {
   try {
     const raw = await AsyncStorage.getItem(STORAGE_KEY_EVENTS);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
     }
   } catch (err) {
     console.warn('Failed to load events from AsyncStorage:', err);
   }
-  const seed = generateSeedEvents();
-  await saveStoredEvents(seed);
-  return seed;
+  return [];
 }
 
 export async function saveStoredEvents(events: ViewingEvent[], retentionDays?: number): Promise<void> {

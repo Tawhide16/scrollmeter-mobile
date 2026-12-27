@@ -27,7 +27,9 @@
     "plugins": [
       "expo-notifications",
       "./plugins/withAndroidUsageTracker",
-      "./plugins/withGoalCallReminders"
+      "./plugins/withGoalCallReminders",
+      "expo-audio",
+      "@react-native-community/datetimepicker"
     ],
     "extra": {
       "eas": {

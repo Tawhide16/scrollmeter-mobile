@@ -7,9 +7,18 @@ import {
   TextInput,
   Modal,
   Alert,
+  Platform,
   StyleSheet,
 } from 'react-native';
-import { Audio } from 'expo-av';
+import {
+  useAudioRecorder,
+  AudioModule,
+  RecordingPresets,
+  setAudioModeAsync,
+  createAudioPlayer,
+  AudioPlayer,
+} from 'expo-audio';
+import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';
 import {
   Plus,
@@ -29,6 +38,8 @@ import {
   ShieldAlert,
   X,
   Play,
+  Calendar,
+  Clock,
 } from 'lucide-react-native';
 import { GoalTask, GoalPriority, GoalAlarmPermissions } from '../types/goals';
 import {
@@ -61,6 +72,18 @@ function shiftDate(dateStr: string, deltaDays: number): string {
   return toDateKey(dt);
 }
 
+function getDateFromStrings(dateStr: string, timeStr?: string): Date {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y || 2026, (m || 1) - 1, d || 1, 9, 0, 0, 0);
+  if (timeStr) {
+    const [hh, mm] = timeStr.split(':').map(Number);
+    if (!isNaN(hh) && !isNaN(mm)) {
+      dt.setHours(hh, mm, 0, 0);
+    }
+  }
+  return dt;
+}
+
 function getRelativeTimeString(offsetMinutes: number): { dateStr: string; timeStr: string } {
   const dt = new Date(Date.now() + offsetMinutes * 60 * 1000);
   const dateStr = toDateKey(dt);
@@ -85,9 +108,14 @@ export function GoalsScreen() {
   const [voiceUri, setVoiceUri] = useState<string | undefined>(undefined);
   const [voiceLabel, setVoiceLabel] = useState<string | undefined>(undefined);
 
-  // Voice recording & playback preview
-  const [recording, setRecording] = useState<Audio.Recording | null>(null);
-  const [previewSound, setPreviewSound] = useState<Audio.Sound | null>(null);
+  // Native Date/Time picker visibility
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+
+  // Audio recording & playback via expo-audio
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const [isRecording, setIsRecording] = useState(false);
+  const [previewPlayer, setPreviewPlayer] = useState<AudioPlayer | null>(null);
 
   // Permissions & Battery Saver guide modal
   const [permModalVisible, setPermModalVisible] = useState(false);
@@ -97,7 +125,7 @@ export function GoalsScreen() {
     loadGoalTasks().then(setTasks);
     checkGoalAlarmPermissions().then(setPerms);
     return () => {
-      previewSound?.unloadAsync().catch(() => {});
+      previewPlayer?.remove();
     };
   }, []);
 
@@ -132,44 +160,43 @@ export function GoalsScreen() {
 
   const handleStartRecording = async () => {
     try {
-      const perm = await Audio.requestPermissionsAsync();
-      if (!perm.granted) {
+      const status = await AudioModule.requestRecordingPermissionsAsync();
+      if (!status.granted) {
         Alert.alert(
           'Microphone Permission Needed',
           'Please allow microphone access in Settings to record a voice reminder.'
         );
         return;
       }
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
       });
-      const rec = new Audio.Recording();
-      await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
-      await rec.startAsync();
-      setRecording(rec);
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+      setIsRecording(true);
     } catch {
       Alert.alert('Recording Error', 'Could not start audio recording.');
     }
   };
 
   const handleStopRecording = async () => {
-    if (!recording) return;
     try {
-      await recording.stopAndUnloadAsync();
-      const rawUri = recording.getURI();
-      setRecording(null);
+      await audioRecorder.stop();
+      setIsRecording(false);
+      const rawUri = audioRecorder.uri;
       if (!rawUri) return;
 
       const taskId = editingTask?.id || `task_${Date.now()}`;
-      const privateUri = await copyAudioToAppPrivateStorage(rawUri, taskId, 'm4a');
-      if (voiceUri && voiceUri !== privateUri) {
+      const privateUri = copyAudioToAppPrivateStorage(rawUri, taskId, 'm4a');
+      const resolvedUri = await privateUri;
+      if (voiceUri && voiceUri !== resolvedUri) {
         await deletePrivateVoiceFile(voiceUri);
       }
-      setVoiceUri(privateUri);
+      setVoiceUri(resolvedUri);
       setVoiceLabel('Recorded voice reminder');
     } catch {
-      setRecording(null);
+      setIsRecording(false);
       Alert.alert('Recording Error', 'Failed to save recorded audio.');
     }
   };
@@ -195,17 +222,31 @@ export function GoalsScreen() {
     }
   };
 
-  const handlePreviewVoice = async () => {
+  const handlePreviewVoice = () => {
     if (!voiceUri) return;
     try {
-      if (previewSound) {
-        await previewSound.unloadAsync();
-      }
-      const { sound } = await Audio.Sound.createAsync({ uri: voiceUri });
-      setPreviewSound(sound);
-      await sound.playAsync();
+      previewPlayer?.remove();
+      const player = createAudioPlayer({ uri: voiceUri });
+      setPreviewPlayer(player);
+      player.play();
     } catch {
       Alert.alert('Playback Error', 'Unable to play this audio file.');
+    }
+  };
+
+  const onDatePicked = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') setShowDatePicker(false);
+    if (event.type === 'set' && selected) {
+      setDateInput(toDateKey(selected));
+    }
+  };
+
+  const onTimePicked = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') setShowTimePicker(false);
+    if (event.type === 'set' && selected) {
+      const hh = String(selected.getHours()).padStart(2, '0');
+      const mm = String(selected.getMinutes()).padStart(2, '0');
+      setTimeInput(`${hh}:${mm}`);
     }
   };
 
@@ -220,18 +261,12 @@ export function GoalsScreen() {
 
     if (priority === 'important') {
       if (!cleanTime) {
-        Alert.alert('Time Required', 'Important tasks must have a time (HH:mm, e.g. 14:30) for the reminder call.');
+        Alert.alert('Time Required', 'Important tasks must have a time for the reminder call.');
         return;
       }
       const trigger = computeGoalTriggerTime(cleanDate, cleanTime);
       if (!trigger) {
-        Alert.alert('Invalid Time/Date', 'Please use YYYY-MM-DD for Date and HH:mm (24h, e.g. 09:30 or 21:15) for Time.');
-        return;
-      }
-    } else if (cleanTime) {
-      const trigger = computeGoalTriggerTime(cleanDate, cleanTime);
-      if (!trigger) {
-        Alert.alert('Invalid Time/Date', 'Please use HH:mm (24h, e.g. 18:00) for Time.');
+        Alert.alert('Invalid Time/Date', 'Please select a valid Date and Time.');
         return;
       }
     }
@@ -239,7 +274,6 @@ export function GoalsScreen() {
     const now = Date.now();
     const taskId = editingTask?.id || `goal_${now}`;
 
-    // If editing and old voice was replaced/removed, clean up old private file
     if (editingTask?.voiceUri && editingTask.voiceUri !== voiceUri) {
       await deletePrivateVoiceFile(editingTask.voiceUri);
     }
@@ -266,7 +300,6 @@ export function GoalsScreen() {
     await syncGoalTaskAlarm(savedTask);
     setModalVisible(false);
 
-    // On adding/updating an Important task, check required Android call permissions
     if (priority === 'important') {
       const updatedPerms = await requestGoalCallPermissions();
       setPerms(updatedPerms);
@@ -358,7 +391,7 @@ export function GoalsScreen() {
       >
         <ShieldAlert size={14} color={COLORS.amber} />
         <Text style={styles.permBannerText}>
-          Call Permissions & Xiaomi/Oppo/Vivo/Realme Battery Guide →
+          Call Permissions and Xiaomi/Oppo/Vivo/Realme Battery Guide
         </Text>
       </TouchableOpacity>
 
@@ -373,7 +406,7 @@ export function GoalsScreen() {
             <ListTodo size={36} color={COLORS.textDim} />
             <Text style={styles.emptyTitle}>No tasks for {selectedDate}</Text>
             <Text style={styles.emptySub}>
-              Tap + Add Task below. Important tasks trigger an incoming reminder call with your voice!
+              Tap Add Task below. Important tasks trigger an incoming reminder call with your voice.
             </Text>
           </View>
         ) : (
@@ -446,7 +479,7 @@ export function GoalsScreen() {
 
                     {task.priority === 'important' && (
                       <Text style={styles.voiceBadge}>
-                        {task.voiceUri ? '🎙 Custom voice' : '🔊 Default voice'}
+                        {task.voiceUri ? 'Custom voice' : 'Default voice'}
                       </Text>
                     )}
                   </View>
@@ -550,31 +583,53 @@ export function GoalsScreen() {
                 })}
               </View>
 
+              {/* Native Date & Time Pickers */}
               <View style={styles.twoCol}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="2026-12-27"
-                    placeholderTextColor={COLORS.textDim}
-                    value={dateInput}
-                    onChangeText={setDateInput}
-                  />
+                  <Text style={styles.label}>Date</Text>
+                  <TouchableOpacity
+                    style={styles.pickerBtn}
+                    onPress={() => setShowDatePicker(true)}
+                  >
+                    <Calendar size={14} color={COLORS.accent} />
+                    <Text style={styles.pickerText}>{dateInput}</Text>
+                  </TouchableOpacity>
                 </View>
 
                 <View style={{ flex: 1 }}>
                   <Text style={styles.label}>
-                    Time (24h) {priority === 'important' ? '*' : '(Optional)'}
+                    Time {priority === 'important' ? '*' : '(Optional)'}
                   </Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="14:30"
-                    placeholderTextColor={COLORS.textDim}
-                    value={timeInput}
-                    onChangeText={setTimeInput}
-                  />
+                  <TouchableOpacity
+                    style={styles.pickerBtn}
+                    onPress={() => setShowTimePicker(true)}
+                  >
+                    <Clock size={14} color={COLORS.accent} />
+                    <Text style={styles.pickerText}>
+                      {timeInput ? formatTimeDisplay(timeInput) : 'Select time'}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
               </View>
+
+              {showDatePicker && Platform.OS !== 'web' && (
+                <DateTimePicker
+                  value={getDateFromStrings(dateInput, timeInput)}
+                  mode="date"
+                  display="default"
+                  onChange={onDatePicked}
+                />
+              )}
+
+              {showTimePicker && Platform.OS !== 'web' && (
+                <DateTimePicker
+                  value={getDateFromStrings(dateInput, timeInput || '09:00')}
+                  mode="time"
+                  is24Hour={false}
+                  display="default"
+                  onChange={onTimePicked}
+                />
+              )}
 
               {/* Quick Time Preset Chips */}
               <View style={styles.presetRow}>
@@ -605,21 +660,21 @@ export function GoalsScreen() {
                   <Text style={styles.voiceHint}>
                     {voiceLabel
                       ? `Selected: ${voiceLabel}`
-                      : 'No custom voice added — default offline voice will speak your task title.'}
+                      : 'No custom voice added. Default offline voice will speak your task title.'}
                   </Text>
 
                   <View style={styles.voiceBtnRow}>
                     <TouchableOpacity
-                      style={[styles.voiceBtn, recording && styles.voiceBtnRecording]}
-                      onPress={recording ? handleStopRecording : handleStartRecording}
+                      style={[styles.voiceBtn, isRecording && styles.voiceBtnRecording]}
+                      onPress={isRecording ? handleStopRecording : handleStartRecording}
                     >
-                      {recording ? (
+                      {isRecording ? (
                         <Square size={14} color="#fff" />
                       ) : (
                         <Mic size={14} color={COLORS.accent} />
                       )}
                       <Text style={styles.voiceBtnText}>
-                        {recording ? 'Stop Recording' : 'Record Voice'}
+                        {isRecording ? 'Stop Recording' : 'Record Voice'}
                       </Text>
                     </TouchableOpacity>
 
@@ -653,7 +708,7 @@ export function GoalsScreen() {
 
               <TouchableOpacity style={styles.saveBtn} onPress={handleSaveTask}>
                 <Text style={styles.saveBtnText}>
-                  {editingTask ? 'Update Task & Reschedule' : 'Save Task'}
+                  {editingTask ? 'Update Task and Reschedule' : 'Save Task'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -679,22 +734,22 @@ export function GoalsScreen() {
             <View style={styles.permList}>
               <TouchableOpacity style={styles.permRow} onPress={openGoalNotificationSettings}>
                 <Text style={styles.permName}>
-                  1. Notifications {perms?.notificationsGranted ? '✓' : '(Tap to Enable)'}
+                  1. Notifications ({perms?.notificationsGranted ? 'Granted' : 'Tap to Enable'})
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.permRow} onPress={openExactAlarmSettings}>
                 <Text style={styles.permName}>
-                  2. Exact Alarms {perms?.exactAlarmGranted ? '✓' : '(Tap to Enable)'}
+                  2. Exact Alarms ({perms?.exactAlarmGranted ? 'Granted' : 'Tap to Enable'})
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.permRow} onPress={openFullScreenIntentSettings}>
                 <Text style={styles.permName}>
-                  3. Full-Screen Call {perms?.fullScreenIntentGranted ? '✓' : '(Tap to Enable)'}
+                  3. Full-Screen Call ({perms?.fullScreenIntentGranted ? 'Granted' : 'Tap to Enable'})
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.permRow} onPress={openBatteryOptimizationSettings}>
                 <Text style={styles.permName}>
-                  4. Battery Saver Unrestricted {perms?.batteryOptimizationIgnored ? '✓' : '(Recommended)'}
+                  4. Battery Saver Unrestricted ({perms?.batteryOptimizationIgnored ? 'Granted' : 'Recommended'})
                 </Text>
               </TouchableOpacity>
             </View>
@@ -702,9 +757,9 @@ export function GoalsScreen() {
             <View style={styles.oemBox}>
               <Text style={styles.oemTitle}>Xiaomi / Oppo / Vivo / Realme Note:</Text>
               <Text style={styles.oemText}>
-                • Turn OFF Battery Saver / set Battery to "No restrictions".{'\n'}
-                • Enable "Autostart" for ScrollMeter in Phone Settings → Apps.{'\n'}
-                • If you tap "Force stop" in Android Settings, calls won't arrive until you open ScrollMeter again.
+                - Turn OFF Battery Saver / set Battery to "No restrictions".{'\n'}
+                - Enable "Autostart" for ScrollMeter in Phone Settings -&gt; Apps.{'\n'}
+                - If you tap "Force stop" in Android Settings, calls will not arrive until you open ScrollMeter again.
               </Text>
             </View>
 
@@ -857,6 +912,18 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontSize: 13,
   },
+  pickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.bgCardDark,
+    borderWidth: 1,
+    borderColor: COLORS.borderCard,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  pickerText: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '600' },
   prioRow: { flexDirection: 'row', gap: 8 },
   prioChoice: {
     flex: 1,

@@ -73,7 +73,7 @@ export async function syncWellbeingNotifications(params: {
       await Notifications.scheduleNotificationAsync({
         identifier: DAILY_REPORT_ID,
         content: {
-          title: '📊 ScrollMeter Daily Wellbeing Report',
+          title: 'ScrollMeter Daily Wellbeing Report',
           body: 'Tap to review your short-form watch time, burnout risk, and mindful streak today.',
           sound: true,
         },
@@ -90,7 +90,7 @@ export async function syncWellbeingNotifications(params: {
       await Notifications.scheduleNotificationAsync({
         identifier: NIGHT_OWL_ID,
         content: {
-          title: '🦉 Night-Owl Guardrail Active',
+          title: 'Night-Owl Guardrail Active',
           body: 'It is 11:00 PM. Late-night doomscrolling increases burnout risk—consider winding down.',
           sound: true,
         },
@@ -144,7 +144,7 @@ export async function maybeSendGoalThresholdNotification(
 
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: `⏱️ ${bucket}m Lost Scrolling — Reclaim Your Time!`,
+        title: `${bucket}m Lost Scrolling — Reclaim Your Time!`,
         body,
         sound: true,
       },
@@ -175,7 +175,7 @@ export async function sendTestWellbeingNotification(
 
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: '📱 ScrollMeter Goal & Wellbeing Alert',
+        title: 'ScrollMeter Goal & Wellbeing Alert',
         body,
         sound: true,
       },
