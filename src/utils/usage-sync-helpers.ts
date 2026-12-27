@@ -14,6 +14,11 @@ export interface LiveAccessibilityCounts {
   tiktok: number;
   facebook: number;
   total: number;
+  youtubeSeconds?: number;
+  instagramSeconds?: number;
+  tiktokSeconds?: number;
+  facebookSeconds?: number;
+  totalSeconds?: number;
 }
 
 /**
@@ -32,17 +37,36 @@ export function buildSyncedUsageEvents(
 
   for (const plat of ['youtube', 'instagram', 'tiktok', 'facebook'] as Platform[]) {
     const count = liveCounts[plat] || 0;
-    if (count > 0) {
+    const secKey = `${plat}Seconds` as keyof LiveAccessibilityCounts;
+    const recordedSeconds = Number(liveCounts[secKey] || 0);
+    if (count > 0 || recordedSeconds > 0) {
       livePlatforms.add(plat);
     }
-    for (let i = 0; i < Math.min(count, 50); i++) {
+    const cappedCount = Math.min(count, 500);
+    if (cappedCount > 0) {
+      const perReelSec =
+        recordedSeconds > 0 ? Math.max(1, Math.round(recordedSeconds / cappedCount)) : 12;
+      for (let i = 0; i < cappedCount; i++) {
+        events.push(
+          createViewingEvent({
+            platform: plat,
+            contentId: `live_scroll_${plat}_${dayKey}_${i}`,
+            creatorName: `${plat.toUpperCase()} Live Reel`,
+            title: `Scrolled ${plat} reel #${i + 1}`,
+            watchSeconds: perReelSec,
+            startedAt: nowMs,
+            detectionConfidence: 'high',
+          })
+        );
+      }
+    } else if (recordedSeconds > 0) {
       events.push(
         createViewingEvent({
           platform: plat,
-          contentId: `live_scroll_${plat}_${dayKey}_${i}`,
-          creatorName: `${plat.toUpperCase()} Live Reel`,
-          title: `Scrolled ${plat} reel #${i + 1}`,
-          watchSeconds: 24,
+          contentId: `live_watch_${plat}_${dayKey}`,
+          creatorName: `${plat.toUpperCase()} Live Session`,
+          title: `Watched ${plat} reels (${recordedSeconds}s)`,
+          watchSeconds: recordedSeconds,
           startedAt: nowMs,
           detectionConfidence: 'high',
         })

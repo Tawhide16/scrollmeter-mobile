@@ -6,6 +6,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Linking,
+  AppState,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -28,6 +29,7 @@ import {
 import { DEFAULT_USER_SETTINGS, generateSeedEvents } from './src/utils/mock-data';
 import { createViewingEvent, isDuplicateEvent } from './src/utils/event-normaliser';
 import { toDateKey } from './src/utils/analytics';
+import { syncAndroidUsageEvents } from './src/utils/android-usage-tracker';
 import {
   syncWellbeingNotifications,
   maybeSendGoalThresholdNotification,
@@ -65,6 +67,45 @@ export default function App() {
       if (status.hasUpdate) setUpdateInfo(status);
     });
   }, []);
+
+  // Auto-sync live Android Accessibility reel counts & watch duration into Dashboard
+  useEffect(() => {
+    if (loading) return;
+    let cancelled = false;
+
+    const runSync = async () => {
+      try {
+        const res = await syncAndroidUsageEvents();
+        if (cancelled || !res.available || res.events.length === 0) return;
+        const syncedDayPrefix = `_${toDateKey(new Date())}`;
+        setEvents((prev) => {
+          const filtered = prev.filter(
+            (e) =>
+              !(
+                (e.contentId.startsWith('live_scroll_') ||
+                  e.contentId.startsWith('live_watch_') ||
+                  e.contentId.startsWith('android_est_')) &&
+                e.contentId.includes(syncedDayPrefix)
+              )
+          );
+          const existingIds = new Set(filtered.map((e) => e.eventId));
+          const fresh = res.events.filter((e) => !existingIds.has(e.eventId));
+          return [...fresh, ...filtered].sort((a, b) => b.startedAt - a.startedAt);
+        });
+      } catch {
+        // Keep existing local events if native sync fails
+      }
+    };
+
+    runSync();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') runSync();
+    });
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
+  }, [loading]);
 
   useEffect(() => {
     if (!loading) {

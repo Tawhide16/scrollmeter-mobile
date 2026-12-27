@@ -136,7 +136,8 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
   private var lastCountedAtMs = 0L
   private var lastScrollY = -1
   private var accumulatedScrollDelta = 0
-  private var activePagerNodeClass: String? = null
+  private var sessionStartMs = 0L
+  private var sessionPlatform: String? = null
 
   private val handler = Handler(Looper.getMainLooper())
   private val hideCheckRunnable = Runnable { verifyForegroundAndHideIfNeeded() }
@@ -261,8 +262,10 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
       val isPlayer = evaluateShortVideoPlayer(platform)
       inShortVideoPlayer = isPlayer
       if (!isPlayer) {
+        flushSessionSeconds()
         handler.post { hideOverlay() }
       } else {
+        startOrContinueSession(platform)
         val counts = getTodayCounts(platform)
         handler.post { showOrUpdateOverlay(platform, counts.first, counts.second) }
       }
@@ -278,11 +281,15 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         inShortVideoPlayer = evaluateShortVideoPlayer(platform)
       }
       if (!inShortVideoPlayer) {
+        flushSessionSeconds()
         handler.post { hideOverlay() }
         return
       }
+      startOrContinueSession(platform)
 
       if (shouldCountScrollEvent(event, platform)) {
+        flushSessionSeconds()
+        startOrContinueSession(platform)
         val counts = incrementReelCount(platform)
         handler.post { showOrUpdateOverlay(platform, counts.first, counts.second) }
       }
@@ -342,8 +349,49 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     }
   }
 
+  private fun startOrContinueSession(platform: String) {
+    if (sessionPlatform != platform || sessionStartMs == 0L) {
+      flushSessionSeconds()
+      sessionPlatform = platform
+      sessionStartMs = System.currentTimeMillis()
+    }
+  }
+
+  private fun flushSessionSeconds() {
+    val plat = sessionPlatform
+    val start = sessionStartMs
+    sessionStartMs = 0L
+    sessionPlatform = null
+    if (plat == null || start <= 0L) return
+
+    val elapsedSec = ((System.currentTimeMillis() - start) / 1000L).toInt().coerceIn(0, 3600)
+    if (elapsedSec <= 0) return
+
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val day = todayKey()
+    val editor = prefs.edit()
+    if (prefs.getString("day_key", "") != day) {
+      val ox = prefs.getInt("overlay_x", -1)
+      val oy = prefs.getInt("overlay_y", -1)
+      val enabled = prefs.getBoolean("overlay_enabled", true)
+      editor.clear()
+      editor.putString("day_key", day)
+      if (ox >= 0) editor.putInt("overlay_x", ox)
+      if (oy >= 0) editor.putInt("overlay_y", oy)
+      editor.putBoolean("overlay_enabled", enabled)
+    }
+    val secKey = "seconds_" + plat
+    val nextPlatSec = prefs.getInt(secKey, 0) + elapsedSec
+    val nextTotalSec = prefs.getInt("seconds_total", 0) + elapsedSec
+    editor.putInt(secKey, nextPlatSec)
+    editor.putInt("seconds_total", nextTotalSec)
+    editor.putLong("last_updated", System.currentTimeMillis())
+    editor.apply()
+  }
+
   private fun resetSessionAndHide() {
     handler.removeCallbacks(hideCheckRunnable)
+    flushSessionSeconds()
     activePlatform = null
     inShortVideoPlayer = false
     lastCountedIndex = -1
@@ -814,12 +862,22 @@ class ScrollMeterUsageModule(private val reactContext: ReactApplicationContext) 
         map.putInt("tiktok", prefs.getInt("count_tiktok", 0))
         map.putInt("facebook", prefs.getInt("count_facebook", 0))
         map.putInt("total", prefs.getInt("count_total", 0))
+        map.putInt("youtubeSeconds", prefs.getInt("seconds_youtube", 0))
+        map.putInt("instagramSeconds", prefs.getInt("seconds_instagram", 0))
+        map.putInt("tiktokSeconds", prefs.getInt("seconds_tiktok", 0))
+        map.putInt("facebookSeconds", prefs.getInt("seconds_facebook", 0))
+        map.putInt("totalSeconds", prefs.getInt("seconds_total", 0))
       } else {
         map.putInt("youtube", 0)
         map.putInt("instagram", 0)
         map.putInt("tiktok", 0)
         map.putInt("facebook", 0)
         map.putInt("total", 0)
+        map.putInt("youtubeSeconds", 0)
+        map.putInt("instagramSeconds", 0)
+        map.putInt("tiktokSeconds", 0)
+        map.putInt("facebookSeconds", 0)
+        map.putInt("totalSeconds", 0)
       }
       promise.resolve(map)
     } catch (e: Exception) {
