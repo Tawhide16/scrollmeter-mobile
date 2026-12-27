@@ -255,6 +255,8 @@ class GoalCallForegroundService : Service() {
     ensureChannels()
 
     val fullScreenIntent = Intent(this, GoalCallActivity::class.java).apply {
+      action = "com.scrollmeter.mobile.ACTION_OPEN_CALL_SCREEN"
+      data = android.net.Uri.parse("scrollmeter://goalcall/\${call.taskId}/ring")
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("taskId", call.taskId)
       putExtra("title", call.title)
@@ -271,6 +273,8 @@ class GoalCallForegroundService : Service() {
 
     // Fix #1: Receive MUST be PendingIntent.getActivity directly to GoalCallActivity with autoReceive=true
     val receiveActivityIntent = Intent(this, GoalCallActivity::class.java).apply {
+      action = "com.scrollmeter.mobile.ACTION_AUTO_RECEIVE_CALL"
+      data = android.net.Uri.parse("scrollmeter://goalcall/\${call.taskId}/receive")
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("taskId", call.taskId)
       putExtra("title", call.title)
@@ -499,7 +503,8 @@ class GoalCallActivity : Activity() {
     taskTitle = intent?.getStringExtra("title") ?: "Important Goal"
     taskNote = intent?.getStringExtra("note") ?: ""
     voiceUri = intent?.getStringExtra("voiceUri") ?: ""
-    val autoReceive = intent?.getBooleanExtra("autoReceive", false) ?: false
+    val autoReceive = (intent?.getBooleanExtra("autoReceive", false) == true) ||
+      (intent?.action == "com.scrollmeter.mobile.ACTION_AUTO_RECEIVE_CALL")
 
     titleView?.text = taskTitle
     noteView?.text = taskNote
