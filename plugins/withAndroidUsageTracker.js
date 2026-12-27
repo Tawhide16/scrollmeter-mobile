@@ -4,45 +4,61 @@ const path = require('path');
 
 const ACCESSIBILITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeViewScrolled|typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeViewScrolled|typeViewSelected"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
-    android:canRetrieveWindowContent="false"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_description"
-    android:notificationTimeout="300"
-    android:packageNames="com.google.android.youtube,com.instagram.android,com.zhiliaoapp.musically,com.ss.android.ugc.trill,com.facebook.katana,com.facebook.lite" />
+    android:notificationTimeout="80" />
 `;
 
 const KOTLIN_ACCESSIBILITY_SERVICE = `package com.scrollmeter.mobile
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
-class ScrollMeterAccessibilityService : AccessibilityService() {
+/**
+ * Per-app short-video detection rules kept in one place.
+ * Signals were verified against live device UI dumps (YouTube, Instagram, Facebook).
+ * Only structural IDs/descriptions/classes are inspected; no user content is stored or sent.
+ */
+data class AppDetectionRule(
+  val platform: String,
+  val requiredViewIds: List<String> = emptyList(),
+  val blockedViewIds: List<String> = emptyList(),
+  val requiredContentDescs: List<String> = emptyList(),
+  val blockedContentDescs: List<String> = emptyList(),
+  val pagerViewId: String? = null,
+  val requireFullScreenPager: Boolean = false
+)
 
-  private var windowManager: WindowManager? = null
-  private var overlayView: LinearLayout? = null
-  private var badgeTextView: TextView? = null
-  private var lastScrollTime = 0L
-  private var activePlatform: String? = null
-  private val handler = Handler(Looper.getMainLooper())
-
-  private val packagePlatformMap = mapOf(
+object ShortVideoDetectorRegistry {
+  val packagePlatformMap: Map<String, String> = mapOf(
     "com.google.android.youtube" to "youtube",
     "com.instagram.android" to "instagram",
     "com.zhiliaoapp.musically" to "tiktok",
@@ -51,35 +67,378 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     "com.facebook.lite" to "facebook"
   )
 
+  val rules: Map<String, AppDetectionRule> = mapOf(
+    // Verified on device: yt_shorts.xml -> reel_recycler / reel_watch_fragment_root
+    "youtube" to AppDetectionRule(
+      platform = "youtube",
+      requiredViewIds = listOf(
+        "com.google.android.youtube:id/reel_recycler",
+        "com.google.android.youtube:id/reel_watch_fragment_root"
+      ),
+      blockedViewIds = listOf(
+        "com.google.android.youtube:id/engagement_panel_wrapper",
+        "com.google.android.youtube:id/comment_composer"
+      ),
+      blockedContentDescs = listOf("Write a comment", "Add a comment"),
+      pagerViewId = "com.google.android.youtube:id/reel_recycler"
+    ),
+    // Verified on device: dumpsys com.instagram.android -> clips_viewer_view_pager / clips_viewer_container
+    "instagram" to AppDetectionRule(
+      platform = "instagram",
+      requiredViewIds = listOf(
+        "com.instagram.android:id/clips_viewer_view_pager",
+        "com.instagram.android:id/clips_viewer_container"
+      ),
+      blockedViewIds = listOf(
+        "com.instagram.android:id/bottom_sheet_container",
+        "com.instagram.android:id/comment_composer_parent",
+        "com.instagram.android:id/direct_inbox_container",
+        "com.instagram.android:id/reel_viewer_root"
+      ),
+      blockedContentDescs = listOf("Write a comment", "Add a comment"),
+      pagerViewId = "com.instagram.android:id/clips_viewer_view_pager"
+    ),
+    // Verified on device: fb_feed.xml -> "Reel. Swipe up to see more." + full-screen ViewPager/RecyclerView
+    "facebook" to AppDetectionRule(
+      platform = "facebook",
+      requiredContentDescs = listOf("Reel. Swipe up to see more."),
+      blockedContentDescs = listOf("Write a comment", "Add a comment"),
+      requireFullScreenPager = true
+    ),
+    // TikTok (not installed on test device; structural pager rule)
+    "tiktok" to AppDetectionRule(
+      platform = "tiktok",
+      blockedContentDescs = listOf("Add comment", "Send message"),
+      requireFullScreenPager = true
+    )
+  )
+}
+
+class ScrollMeterAccessibilityService : AccessibilityService() {
+
+  companion object {
+    const val PREFS_NAME = "scrollmeter_native_prefs"
+    const val ACTION_OVERLAY_PREF_CHANGED = "com.scrollmeter.mobile.ACTION_OVERLAY_PREF_CHANGED"
+  }
+
+  private var windowManager: WindowManager? = null
+  private var overlayView: LinearLayout? = null
+  private var overlayParams: WindowManager.LayoutParams? = null
+  private var badgeTextView: TextView? = null
+
+  private var activePlatform: String? = null
+  private var inShortVideoPlayer = false
+  private var lastCountedIndex = -1
+  private var lastCountedAtMs = 0L
+  private var lastScrollY = -1
+  private var accumulatedScrollDelta = 0
+  private var activePagerNodeClass: String? = null
+
+  private val handler = Handler(Looper.getMainLooper())
+  private val hideCheckRunnable = Runnable { verifyForegroundAndHideIfNeeded() }
+
+  private val screenAndPrefReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+      when (intent?.action) {
+        Intent.ACTION_SCREEN_OFF -> {
+          resetSessionAndHide()
+        }
+        Intent.ACTION_USER_PRESENT, ACTION_OVERLAY_PREF_CHANGED -> {
+          if (!isOverlayEnabledPref()) {
+            resetSessionAndHide()
+          } else {
+            verifyForegroundAndHideIfNeeded()
+          }
+        }
+      }
+    }
+  }
+
   override fun onServiceConnected() {
     super.onServiceConnected()
     windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_SCREEN_OFF)
+      addAction(Intent.ACTION_USER_PRESENT)
+      addAction(ACTION_OVERLAY_PREF_CHANGED)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      registerReceiver(screenAndPrefReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+    } else {
+      registerReceiver(screenAndPrefReceiver, filter)
+    }
+  }
+
+  private fun isOverlayEnabledPref(): Boolean {
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return prefs.getBoolean("overlay_enabled", true)
+  }
+
+  private fun isScreenLocked(): Boolean {
+    val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    return km?.isKeyguardLocked == true
+  }
+
+  private fun isIgnoredImeOrTransientSystemEvent(event: AccessibilityEvent, pkg: String): Boolean {
+    if (pkg.contains("inputmethod", ignoreCase = true) ||
+      pkg.contains("honeyboard", ignoreCase = true) ||
+      pkg.contains("gboard", ignoreCase = true) ||
+      pkg.contains("swiftkey", ignoreCase = true) ||
+      pkg.contains("keyboard", ignoreCase = true)
+    ) {
+      return true
+    }
+
+    // Check window type if available (API 21+)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      try {
+        val win = windows?.firstOrNull { it.id == event.windowId }
+        if (win?.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+          return true
+        }
+      } catch (_: Exception) {}
+    }
+
+    if (pkg == "com.android.systemui") {
+      val cls = event.className?.toString() ?: ""
+      val isLockOrRecentsOrShade =
+        cls.contains("Recents", ignoreCase = true) ||
+        cls.contains("Overview", ignoreCase = true) ||
+        cls.contains("Keyguard", ignoreCase = true) ||
+        cls.contains("LockScreen", ignoreCase = true) ||
+        cls.contains("NotificationShade", ignoreCase = true) ||
+        isScreenLocked()
+      // Ignore transient SystemUI (volume slider, status bar updates, heads-up) to prevent flicker
+      if (!isLockOrRecentsOrShade) {
+        return true
+      }
+    }
+    return false
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     if (event == null) return
-    val pkg = event.packageName?.toString() ?: return
-    val platform = packagePlatformMap[pkg]
 
+    if (!isOverlayEnabledPref() || isScreenLocked()) {
+      resetSessionAndHide()
+      return
+    }
+
+    val pkg = event.packageName?.toString() ?: return
+    if (isIgnoredImeOrTransientSystemEvent(event, pkg)) {
+      return
+    }
+
+    val platform = ShortVideoDetectorRegistry.packagePlatformMap[pkg]
     if (platform == null) {
-      if (activePlatform != null) {
-        activePlatform = null
-        handler.post { hideOverlay() }
+      // User switched to Home, Recents, or another app -> hide immediately
+      if (activePlatform != null || overlayView != null) {
+        resetSessionAndHide()
       }
       return
     }
 
-    activePlatform = platform
-    val now = System.currentTimeMillis()
-
-    if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && now - lastScrollTime > 2200L) {
-      lastScrollTime = now
-      val counts = incrementReelCount(platform)
-      handler.post { showOrUpdateOverlay(platform, counts.first, counts.second) }
-    } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-      val counts = getTodayCounts(platform)
-      handler.post { showOrUpdateOverlay(platform, counts.first, counts.second) }
+    if (activePlatform != platform) {
+      activePlatform = platform
+      inShortVideoPlayer = false
+      lastCountedIndex = -1
+      lastScrollY = -1
+      accumulatedScrollDelta = 0
     }
+
+    val eventType = event.eventType
+    if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+      eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+    ) {
+      val isPlayer = evaluateShortVideoPlayer(platform)
+      inShortVideoPlayer = isPlayer
+      if (!isPlayer) {
+        handler.post { hideOverlay() }
+      } else {
+        val counts = getTodayCounts(platform)
+        handler.post { showOrUpdateOverlay(platform, counts.first, counts.second) }
+      }
+      scheduleForegroundVerify()
+      return
+    }
+
+    if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+      eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
+    ) {
+      // Re-verify player state when scrolling if not yet confirmed
+      if (!inShortVideoPlayer) {
+        inShortVideoPlayer = evaluateShortVideoPlayer(platform)
+      }
+      if (!inShortVideoPlayer) {
+        handler.post { hideOverlay() }
+        return
+      }
+
+      if (shouldCountScrollEvent(event, platform)) {
+        val counts = incrementReelCount(platform)
+        handler.post { showOrUpdateOverlay(platform, counts.first, counts.second) }
+      }
+      scheduleForegroundVerify()
+    }
+  }
+
+  private fun scheduleForegroundVerify() {
+    handler.removeCallbacks(hideCheckRunnable)
+    handler.postDelayed(hideCheckRunnable, 650L)
+  }
+
+  private fun verifyForegroundAndHideIfNeeded() {
+    if (!isOverlayEnabledPref() || isScreenLocked()) {
+      resetSessionAndHide()
+      return
+    }
+    val root = rootInActiveWindow
+    val rootPkg = root?.packageName?.toString()
+    val platform = if (rootPkg != null) ShortVideoDetectorRegistry.packagePlatformMap[rootPkg] else null
+    if (platform == null) {
+      resetSessionAndHide()
+      return
+    }
+    val isPlayer = evaluateShortVideoPlayer(platform)
+    inShortVideoPlayer = isPlayer
+    if (!isPlayer) {
+      hideOverlay()
+    }
+  }
+
+  private fun resetSessionAndHide() {
+    handler.removeCallbacks(hideCheckRunnable)
+    activePlatform = null
+    inShortVideoPlayer = false
+    lastCountedIndex = -1
+    lastScrollY = -1
+    accumulatedScrollDelta = 0
+    handler.post { hideOverlay() }
+  }
+
+  /**
+   * Evaluates whether the active window is currently showing the short-video player
+   * (Reels / Shorts / TikTok feed) and NOT comments, chat, stories, or normal feed.
+   */
+  private fun evaluateShortVideoPlayer(platform: String): Boolean {
+    val rule = ShortVideoDetectorRegistry.rules[platform] ?: return false
+    val root = rootInActiveWindow ?: return false
+    val rootPkg = root.packageName?.toString()
+    if (rootPkg != null && ShortVideoDetectorRegistry.packagePlatformMap[rootPkg] != platform) {
+      return false
+    }
+
+    var foundRequiredId = rule.requiredViewIds.isEmpty()
+    var foundRequiredDesc = rule.requiredContentDescs.isEmpty()
+    var foundBlockedSignal = false
+    var foundFullScreenPager = !rule.requireFullScreenPager
+
+    val dm = resources.displayMetrics
+    val minPagerHeight = (dm.heightPixels * 0.55f).toInt()
+    val minPagerWidth = (dm.widthPixels * 0.70f).toInt()
+    val rect = Rect()
+
+    fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
+      if (node == null || depth > 18 || foundBlockedSignal) return
+
+      val viewId = node.viewIdResourceName ?: ""
+      val cls = node.className?.toString() ?: ""
+      val desc = node.contentDescription?.toString() ?: ""
+
+      // Blocked signals: comment composer, EditText, bottom sheets
+      if (node.isEditable || cls.contains("EditText")) {
+        foundBlockedSignal = true
+        return
+      }
+      if (viewId.isNotEmpty() && rule.blockedViewIds.any { viewId == it }) {
+        foundBlockedSignal = true
+        return
+      }
+      if (desc.isNotEmpty() && rule.blockedContentDescs.any { desc.contains(it, ignoreCase = true) }) {
+        foundBlockedSignal = true
+        return
+      }
+
+      if (!foundRequiredId && viewId.isNotEmpty() && rule.requiredViewIds.any { viewId == it }) {
+        foundRequiredId = true
+      }
+      if (!foundRequiredDesc && desc.isNotEmpty() && rule.requiredContentDescs.any { desc.contains(it, ignoreCase = true) }) {
+        foundRequiredDesc = true
+      }
+      if (!foundFullScreenPager && (cls.contains("ViewPager") || cls.contains("RecyclerView"))) {
+        node.getBoundsInScreen(rect)
+        if (rect.height() >= minPagerHeight && rect.width() >= minPagerWidth) {
+          foundFullScreenPager = true
+        }
+      }
+
+      val count = node.childCount
+      for (i in 0 until count) {
+        traverse(node.getChild(i), depth + 1)
+        if (foundBlockedSignal) break
+      }
+    }
+
+    traverse(root, 0)
+    return !foundBlockedSignal && foundRequiredId && foundRequiredDesc && foundFullScreenPager
+  }
+
+  /**
+   * Counts once per actual reel change (including fast swipes),
+   * ignoring small scrolls and duplicate events for the same reel.
+   */
+  private fun shouldCountScrollEvent(event: AccessibilityEvent, platform: String): Boolean {
+    val cls = event.className?.toString() ?: ""
+    val isPagerClass = cls.contains("RecyclerView") || cls.contains("ViewPager")
+    if (!isPagerClass) {
+      return false
+    }
+
+    // Re-check that comments/EditText didn't just open
+    if (!evaluateShortVideoPlayer(platform)) {
+      inShortVideoPlayer = false
+      handler.post { hideOverlay() }
+      return false
+    }
+
+    val now = System.currentTimeMillis()
+    val fromIdx = event.fromIndex
+    val toIdx = event.toIndex
+
+    // Case 1: Pager/RecyclerView reports item index transitions
+    if (fromIdx >= 0 && toIdx >= 0) {
+      // Ignore horizontal sub-carousels (e.g. itemCount > 0 where delta is 0)
+      if (fromIdx != lastCountedIndex) {
+        // Require at least 250ms between distinct index counts to avoid double-firing during settle
+        if (now - lastCountedAtMs >= 250L) {
+          lastCountedIndex = fromIdx
+          lastCountedAtMs = now
+          lastScrollY = event.scrollY
+          accumulatedScrollDelta = 0
+          return true
+        }
+      }
+      return false
+    }
+
+    // Case 2: Fallback when fromIndex is -1 — measure meaningful vertical swipe delta
+    val sy = event.scrollY
+    if (sy >= 0) {
+      if (lastScrollY < 0) {
+        lastScrollY = sy
+        return false
+      }
+      val dy = abs(sy - lastScrollY)
+      lastScrollY = sy
+      accumulatedScrollDelta += dy
+      val minSwipePx = (resources.displayMetrics.heightPixels * 0.25f).toInt()
+      if (accumulatedScrollDelta >= minSwipePx && now - lastCountedAtMs >= 450L) {
+        accumulatedScrollDelta = 0
+        lastCountedAtMs = now
+        return true
+      }
+    }
+    return false
   }
 
   private fun todayKey(): String {
@@ -87,13 +446,20 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
   }
 
   private fun incrementReelCount(platform: String): Pair<Int, Int> {
-    val prefs = getSharedPreferences("scrollmeter_native_prefs", Context.MODE_PRIVATE)
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val day = todayKey()
     val savedDay = prefs.getString("day_key", "")
     val editor = prefs.edit()
     if (savedDay != day) {
+      // Preserve overlay position & enabled preference across day rollover
+      val ox = prefs.getInt("overlay_x", -1)
+      val oy = prefs.getInt("overlay_y", -1)
+      val enabled = prefs.getBoolean("overlay_enabled", true)
       editor.clear()
       editor.putString("day_key", day)
+      if (ox >= 0) editor.putInt("overlay_x", ox)
+      if (oy >= 0) editor.putInt("overlay_y", oy)
+      editor.putBoolean("overlay_enabled", enabled)
     }
     val platKey = "count_" + platform
     val nextPlat = prefs.getInt(platKey, 0) + 1
@@ -106,13 +472,34 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
   }
 
   private fun getTodayCounts(platform: String): Pair<Int, Int> {
-    val prefs = getSharedPreferences("scrollmeter_native_prefs", Context.MODE_PRIVATE)
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val day = todayKey()
     if (prefs.getString("day_key", "") != day) return Pair(0, 0)
     return Pair(prefs.getInt("count_" + platform, 0), prefs.getInt("count_total", 0))
   }
 
+  private fun getSafeTopOffsetPx(): Int {
+    var statusBarHeight = 0
+    val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+    if (resId > 0) {
+      statusBarHeight = resources.getDimensionPixelSize(resId)
+    }
+    var cutoutTop = 0
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      try {
+        val metrics = windowManager?.currentWindowMetrics
+        val insets = metrics?.windowInsets
+        cutoutTop = insets?.displayCutout?.safeInsetTop ?: 0
+      } catch (_: Exception) {}
+    }
+    return maxOf(statusBarHeight, cutoutTop, 72) + 16
+  }
+
   private fun showOrUpdateOverlay(platform: String, platCount: Int, totalCount: Int) {
+    if (!isOverlayEnabledPref() || isScreenLocked()) {
+      hideOverlay()
+      return
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
       return
     }
@@ -143,6 +530,12 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         WindowManager.LayoutParams.TYPE_PHONE
       }
 
+      val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val dm = resources.displayMetrics
+      val safeTop = getSafeTopOffsetPx()
+      val savedX = prefs.getInt("overlay_x", -1)
+      val savedY = prefs.getInt("overlay_y", -1)
+
       val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -150,13 +543,52 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT
       ).apply {
-        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        y = 95
+        gravity = Gravity.TOP or Gravity.START
+        x = if (savedX >= 0) savedX.coerceIn(12, (dm.widthPixels - 220).coerceAtLeast(12)) else (dm.widthPixels / 4)
+        y = if (savedY >= safeTop) savedY.coerceIn(safeTop, (dm.heightPixels - 180).coerceAtLeast(safeTop)) else safeTop
+      }
+
+      // Make overlay draggable and persist position
+      var initialX = 0
+      var initialY = 0
+      var initialTouchX = 0f
+      var initialTouchY = 0f
+      container.setOnTouchListener { v, ev ->
+        val p = overlayParams ?: return@setOnTouchListener false
+        when (ev.action) {
+          MotionEvent.ACTION_DOWN -> {
+            initialX = p.x
+            initialY = p.y
+            initialTouchX = ev.rawX
+            initialTouchY = ev.rawY
+            true
+          }
+          MotionEvent.ACTION_MOVE -> {
+            val minTop = getSafeTopOffsetPx()
+            val maxW = (dm.widthPixels - v.width - 12).coerceAtLeast(12)
+            val maxH = (dm.heightPixels - v.height - 80).coerceAtLeast(minTop)
+            p.x = (initialX + (ev.rawX - initialTouchX).toInt()).coerceIn(12, maxW)
+            p.y = (initialY + (ev.rawY - initialTouchY).toInt()).coerceIn(minTop, maxH)
+            try {
+              wm.updateViewLayout(v, p)
+            } catch (_: Exception) {}
+            true
+          }
+          MotionEvent.ACTION_UP -> {
+            prefs.edit()
+              .putInt("overlay_x", p.x)
+              .putInt("overlay_y", p.y)
+              .apply()
+            true
+          }
+          else -> false
+        }
       }
 
       try {
         wm.addView(container, params)
         overlayView = container
+        overlayParams = params
         badgeTextView = tv
       } catch (_: Exception) {}
     }
@@ -167,7 +599,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
       "facebook" -> "Facebook Reels"
       else -> "TikTok"
     }
-    badgeTextView?.text = "▶ $platCount $label · $totalCount total"
+    badgeTextView?.text = "$platCount $label · $totalCount total"
   }
 
   private fun hideOverlay() {
@@ -176,15 +608,19 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
       windowManager?.removeView(view)
     } catch (_: Exception) {}
     overlayView = null
+    overlayParams = null
     badgeTextView = null
   }
 
   override fun onInterrupt() {
-    handler.post { hideOverlay() }
+    resetSessionAndHide()
   }
 
   override fun onDestroy() {
-    handler.post { hideOverlay() }
+    try {
+      unregisterReceiver(screenAndPrefReceiver)
+    } catch (_: Exception) {}
+    resetSessionAndHide()
     super.onDestroy()
   }
 }
@@ -272,6 +708,31 @@ class ScrollMeterUsageModule(private val reactContext: ReactApplicationContext) 
     val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     reactContext.startActivity(intent)
+  }
+
+  @ReactMethod
+  fun isOverlayEnabled(promise: Promise) {
+    try {
+      val prefs = reactContext.getSharedPreferences("scrollmeter_native_prefs", Context.MODE_PRIVATE)
+      promise.resolve(prefs.getBoolean("overlay_enabled", true))
+    } catch (e: Exception) {
+      promise.resolve(true)
+    }
+  }
+
+  @ReactMethod
+  fun setOverlayEnabled(enabled: Boolean, promise: Promise) {
+    try {
+      val prefs = reactContext.getSharedPreferences("scrollmeter_native_prefs", Context.MODE_PRIVATE)
+      prefs.edit().putBoolean("overlay_enabled", enabled).apply()
+      val intent = Intent(ScrollMeterAccessibilityService.ACTION_OVERLAY_PREF_CHANGED).apply {
+        setPackage(reactContext.packageName)
+      }
+      reactContext.sendBroadcast(intent)
+      promise.resolve(enabled)
+    } catch (e: Exception) {
+      promise.reject("OVERLAY_PREF_ERROR", e.message, e)
+    }
   }
 
   @ReactMethod

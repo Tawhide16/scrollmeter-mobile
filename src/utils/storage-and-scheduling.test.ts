@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeGoalTriggerTime, formatTimeDisplay } from './goal-time';
 import type { GoalTask } from '../types/goals';
+import { buildSyncedUsageEvents } from './usage-sync-helpers';
 
 /**
  * Pure scheduling decision helper mirroring syncGoalTaskAlarm rules:
@@ -71,4 +72,34 @@ test('completing or rescheduling a task cancels old alarm and updates trigger ti
 
   const completed = resolveScheduleAction({ ...task, completed: true }, now);
   assert.equal(completed.action, 'cancel');
+});
+
+test('syncAndroidUsageEvents avoids double counting live platforms and labels estimates', () => {
+  const events = buildSyncedUsageEvents(
+    { youtube: 3, instagram: 0, tiktok: 0, facebook: 0, total: 3 },
+    [
+      {
+        platform: 'youtube',
+        packageName: 'com.google.android.youtube',
+        totalForegroundSeconds: 120,
+        lastTimeUsed: 1000,
+      },
+      {
+        platform: 'instagram',
+        packageName: 'com.instagram.android',
+        totalForegroundSeconds: 60,
+        lastTimeUsed: 1000,
+      },
+    ],
+    '2026-12-27',
+    1000
+  );
+
+  const ytEvents = events.filter((e) => e.platform === 'youtube');
+  const igEvents = events.filter((e) => e.platform === 'instagram');
+
+  assert.equal(ytEvents.length, 3);
+  assert.ok(ytEvents.every((e) => e.detectionConfidence === 'high'));
+  assert.ok(igEvents.length > 0);
+  assert.ok(igEvents.every((e) => (e.title ?? '').startsWith('Estimated') && e.detectionConfidence === 'medium'));
 });

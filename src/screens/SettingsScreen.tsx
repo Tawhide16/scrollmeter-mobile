@@ -46,6 +46,8 @@ import {
   openAndroidUsageSettings,
   openAndroidOverlaySettings,
   openAndroidAccessibilitySettings,
+  getFloatingOverlayEnabled,
+  setFloatingOverlayEnabled,
   syncAndroidUsageEvents,
 } from '../utils/android-usage-tracker';
 import {
@@ -79,6 +81,7 @@ export function SettingsScreen({
   onClearAll,
 }: SettingsScreenProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [floatingOverlayEnabled, setFloatingOverlayEnabledState] = useState(true);
   const [permStatus, setPermStatus] = useState({
     overlayGranted: false,
     accessibilityGranted: false,
@@ -92,6 +95,9 @@ export function SettingsScreen({
         accessibilityGranted: st.accessibilityGranted,
         usageGranted: st.usageGranted,
       });
+    });
+    getFloatingOverlayEnabled().then((enabled) => {
+      setFloatingOverlayEnabledState(enabled);
     });
   };
 
@@ -367,9 +373,28 @@ export function SettingsScreen({
         </View>
         <Text style={styles.settingDesc}>
           {isAndroidUsageTrackerAvailable()
-            ? 'Enable Overlay + Accessibility to show a floating counter badge on top of Instagram, YouTube, TikTok & Facebook.'
+            ? 'Enable Overlay + Accessibility to show a draggable counter badge inside Reels, Shorts & TikTok.'
             : 'Native Android Overlay & Accessibility module included. Build an Android APK to activate live in-app reel counting.'}
         </Text>
+
+        <View style={styles.settingRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.settingLabel}>Floating Counter Overlay</Text>
+            <Text style={styles.settingDesc}>
+              Show draggable counter while watching Reels/Shorts (auto-hides on Home, Lock, or Comments)
+            </Text>
+          </View>
+          <Switch
+            value={floatingOverlayEnabled}
+            onValueChange={async (val) => {
+              setFloatingOverlayEnabledState(val);
+              await setFloatingOverlayEnabled(val);
+              notify(val ? 'Floating counter enabled' : 'Floating counter hidden');
+            }}
+            trackColor={{ false: '#263728', true: COLORS.accent }}
+            thumbColor={floatingOverlayEnabled ? '#ffffff' : COLORS.textMuted}
+          />
+        </View>
 
         <View style={styles.btnGrid}>
           <TouchableOpacity style={styles.actionBtn} onPress={openAndroidOverlaySettings}>
@@ -423,6 +448,27 @@ export function SettingsScreen({
               3. Usage Access {permStatus.usageGranted ? '✓' : ''}
             </Text>
           </TouchableOpacity>
+        </View>
+
+        <View
+          style={{
+            marginTop: 12,
+            padding: 12,
+            borderRadius: 10,
+            backgroundColor: COLORS.bgPrimary,
+            borderWidth: 1,
+            borderColor: COLORS.borderSubtle,
+          }}
+        >
+          <Text style={{ color: COLORS.accent, fontSize: 12, fontWeight: '700', marginBottom: 4 }}>
+            Android 13+ "Restricted setting" Guide
+          </Text>
+          <Text style={{ color: COLORS.textSecondary, fontSize: 12, lineHeight: 18 }}>
+            If Android blocks Accessibility for ScrollMeter:{'\n'}
+            1. Open Phone Settings -&gt; Apps -&gt; ScrollMeter{'\n'}
+            2. Tap the 3-dot menu (top right) -&gt; Allow restricted settings{'\n'}
+            3. Come back, tap "2. Reel Counter", and turn ScrollMeter ON.
+          </Text>
         </View>
       </View>
 

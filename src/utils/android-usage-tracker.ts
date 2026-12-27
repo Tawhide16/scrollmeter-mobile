@@ -1,21 +1,13 @@
 import { NativeModules, Platform as RNPlatform } from 'react-native';
 import { Platform, ViewingEvent } from '../types/scrollmeter';
-import { createViewingEvent } from './event-normaliser';
+import {
+  buildSyncedUsageEvents,
+  LiveAccessibilityCounts,
+  NativeAppUsageStat,
+} from './usage-sync-helpers';
 
-export interface NativeAppUsageStat {
-  platform: Platform;
-  packageName: string;
-  totalForegroundSeconds: number;
-  lastTimeUsed: number;
-}
-
-export interface LiveAccessibilityCounts {
-  youtube: number;
-  instagram: number;
-  tiktok: number;
-  facebook: number;
-  total: number;
-}
+export type { LiveAccessibilityCounts, NativeAppUsageStat };
+export { buildSyncedUsageEvents };
 
 interface ScrollMeterUsageModuleType {
   hasUsagePermission(): Promise<boolean>;
@@ -26,6 +18,8 @@ interface ScrollMeterUsageModuleType {
   openAccessibilitySettings(): void;
   getLiveAccessibilityCounts(): Promise<LiveAccessibilityCounts>;
   getDailyShortFormUsage(): Promise<NativeAppUsageStat[]>;
+  isOverlayEnabled?(): Promise<boolean>;
+  setOverlayEnabled?(enabled: boolean): Promise<boolean>;
 }
 
 const NativeUsageModule: ScrollMeterUsageModuleType | undefined =
@@ -78,6 +72,24 @@ export function openAndroidAccessibilitySettings(): void {
   NativeUsageModule?.openAccessibilitySettings();
 }
 
+export async function getFloatingOverlayEnabled(): Promise<boolean> {
+  if (!NativeUsageModule?.isOverlayEnabled) return true;
+  try {
+    return await NativeUsageModule.isOverlayEnabled();
+  } catch {
+    return true;
+  }
+}
+
+export async function setFloatingOverlayEnabled(enabled: boolean): Promise<boolean> {
+  if (!NativeUsageModule?.setOverlayEnabled) return enabled;
+  try {
+    return await NativeUsageModule.setOverlayEnabled(enabled);
+  } catch {
+    return enabled;
+  }
+}
+
 export async function syncAndroidUsageEvents(): Promise<{
   available: boolean;
   granted: boolean;
@@ -99,51 +111,15 @@ export async function syncAndroidUsageEvents(): Promise<{
 
   const liveCounts = await NativeUsageModule.getLiveAccessibilityCounts().catch(() => emptyCounts);
   const granted = await NativeUsageModule.hasUsagePermission().catch(() => false);
-  const events: ViewingEvent[] = [];
   const dayKey = new Date().toISOString().slice(0, 10);
 
-  // 1. Sync live Accessibility reel scroll counts first
-  for (const plat of ['youtube', 'instagram', 'tiktok', 'facebook'] as Platform[]) {
-    const count = liveCounts[plat] || 0;
-    for (let i = 0; i < Math.min(count, 50); i++) {
-      events.push(
-        createViewingEvent({
-          platform: plat,
-          contentId: `live_scroll_${plat}_${dayKey}_${i}`,
-          creatorName: `${plat.toUpperCase()} Live Reel`,
-          title: `Scrolled ${plat} reel #${i + 1}`,
-          watchSeconds: 24,
-          startedAt: Date.now(),
-          detectionConfidence: 'high',
-        })
-      );
-    }
-  }
-
   if (!granted) {
+    const events = buildSyncedUsageEvents(liveCounts, [], dayKey);
     return { available: true, granted: false, events, stats: [], liveCounts };
   }
 
   const stats = await NativeUsageModule.getDailyShortFormUsage();
-  for (const item of stats) {
-    if (item.totalForegroundSeconds < 5) continue;
-    const estimatedReels = Math.max(1, Math.round(item.totalForegroundSeconds / 28));
-    const perEventSec = Math.max(5, Math.round(item.totalForegroundSeconds / estimatedReels));
-
-    for (let i = 0; i < Math.min(estimatedReels, 25); i++) {
-      events.push(
-        createViewingEvent({
-          platform: item.platform,
-          contentId: `android_usage_${item.platform}_${dayKey}_${i}`,
-          creatorName: `${item.platform.toUpperCase()} App Activity`,
-          title: `Tracked ${item.platform} session (${perEventSec}s)`,
-          watchSeconds: perEventSec,
-          startedAt: item.lastTimeUsed || Date.now(),
-          detectionConfidence: 'medium',
-        })
-      );
-    }
-  }
+  const events = buildSyncedUsageEvents(liveCounts, stats, dayKey);
 
   return { available: true, granted: true, events, stats, liveCounts };
 }
