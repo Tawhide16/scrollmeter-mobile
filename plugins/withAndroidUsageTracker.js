@@ -225,6 +225,10 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     }
 
     val pkg = event.packageName?.toString() ?: return
+    if (pkg == packageName) {
+      // Ignore events from ScrollMeter's own overlay window
+      return
+    }
     if (isIgnoredImeOrTransientSystemEvent(event, pkg)) {
       return
     }
@@ -287,12 +291,28 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     handler.postDelayed(hideCheckRunnable, 650L)
   }
 
+  private fun getActiveAppRoot(): AccessibilityNodeInfo? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      try {
+        val appWin = windows?.firstOrNull {
+          it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive
+        } ?: windows?.firstOrNull {
+          it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root != null
+        }
+        if (appWin?.root != null) {
+          return appWin.root
+        }
+      } catch (_: Exception) {}
+    }
+    return rootInActiveWindow
+  }
+
   private fun verifyForegroundAndHideIfNeeded() {
     if (!isOverlayEnabledPref() || isScreenLocked()) {
       resetSessionAndHide()
       return
     }
-    val root = rootInActiveWindow
+    val root = getActiveAppRoot()
     val rootPkg = root?.packageName?.toString()
     val platform = if (rootPkg != null) ShortVideoDetectorRegistry.packagePlatformMap[rootPkg] else null
     if (platform == null) {
@@ -322,7 +342,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
    */
   private fun evaluateShortVideoPlayer(platform: String): Boolean {
     val rule = ShortVideoDetectorRegistry.rules[platform] ?: return false
-    val root = rootInActiveWindow ?: return false
+    val root = getActiveAppRoot() ?: return false
     val rootPkg = root.packageName?.toString()
     if (rootPkg != null && ShortVideoDetectorRegistry.packagePlatformMap[rootPkg] != platform) {
       return false
@@ -339,22 +359,23 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     val rect = Rect()
 
     fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
-      if (node == null || depth > 18 || foundBlockedSignal) return
+      if (node == null || depth > 32 || foundBlockedSignal) return
 
       val viewId = node.viewIdResourceName ?: ""
       val cls = node.className?.toString() ?: ""
       val desc = node.contentDescription?.toString() ?: ""
+      val visible = node.isVisibleToUser
 
-      // Blocked signals: comment composer, EditText, bottom sheets
-      if (node.isEditable || cls.contains("EditText")) {
+      // Blocked signals: visible comment composer, EditText, bottom sheets
+      if (visible && (node.isEditable || cls.contains("EditText"))) {
         foundBlockedSignal = true
         return
       }
-      if (viewId.isNotEmpty() && rule.blockedViewIds.any { viewId == it }) {
+      if (visible && viewId.isNotEmpty() && rule.blockedViewIds.any { viewId == it }) {
         foundBlockedSignal = true
         return
       }
-      if (desc.isNotEmpty() && rule.blockedContentDescs.any { desc.contains(it, ignoreCase = true) }) {
+      if (visible && desc.isNotEmpty() && rule.blockedContentDescs.any { desc.contains(it, ignoreCase = true) }) {
         foundBlockedSignal = true
         return
       }
@@ -380,7 +401,9 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     }
 
     traverse(root, 0)
-    return !foundBlockedSignal && foundRequiredId && foundRequiredDesc && foundFullScreenPager
+    val result = !foundBlockedSignal && foundRequiredId && foundRequiredDesc && foundFullScreenPager
+    android.util.Log.d("ScrollMeterA11y", "eval $platform -> $result (reqId=$foundRequiredId reqDesc=$foundRequiredDesc pager=$foundFullScreenPager blocked=$foundBlockedSignal)")
+    return result
   }
 
   /**
