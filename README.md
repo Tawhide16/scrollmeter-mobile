@@ -3,6 +3,7 @@
 > **Privacy-first Android & iOS companion app to track short-form video consumption across YouTube Shorts, Instagram Reels, TikTok, and Facebook Reels — featuring live floating reel overlays, career-goal nudges, and uninstall-proof local storage.**
 
 [![Expo SDK](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo&logoColor=white)](https://expo.dev/)
+[![CI](https://github.com/Tawhide16/scrollmeter-mobile/actions/workflows/ci.yml/badge.svg)](https://github.com/Tawhide16/scrollmeter-mobile/actions/workflows/ci.yml)
 [![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)](https://reactnative.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Android APK](https://img.shields.io/badge/Android-EAS%20Preview%20APK-3DDC84?logo=android&logoColor=white)](https://expo.dev/)
@@ -110,6 +111,18 @@ eas build -p android --profile preview
 3. Enable **2. Reel Counter** (*Accessibility → Installed apps → ScrollMeter*).
    - *Android 13–15 note:* If Accessibility is grayed out (*"Restricted setting"*), open **Phone Settings → Apps → ScrollMeter → ⋮ → Allow restricted settings**, then enable Accessibility.
 4. Enable **3. Usage Access** (*Permit usage access*).
+
+---
+
+## 🧪 Testing & Typechecking
+
+```bash
+# Run unit tests (analytics, burnout risk, export & schema validation)
+npm test
+
+# TypeScript strict check
+npm run lint
+```
 
 ---
 
