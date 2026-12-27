@@ -98,10 +98,10 @@ object ShortVideoDetectorRegistry {
       blockedContentDescs = listOf("Write a comment", "Add a comment"),
       pagerViewId = "com.instagram.android:id/clips_viewer_view_pager"
     ),
-    // Verified on device: fb_feed.xml -> "Reel. Swipe up to see more." + full-screen ViewPager/RecyclerView
+    // Verified on device: fb_feed.xml -> "Reel. Swipe up to see more." or "Reels" header + full-screen ViewPager/RecyclerView
     "facebook" to AppDetectionRule(
       platform = "facebook",
-      requiredContentDescs = listOf("Reel. Swipe up to see more."),
+      requiredContentDescs = listOf("Reel. Swipe up to see more.", "Reels"),
       blockedContentDescs = listOf("Write a comment", "Add a comment"),
       requireFullScreenPager = true
     ),
@@ -291,12 +291,24 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     handler.postDelayed(hideCheckRunnable, 650L)
   }
 
-  private fun getActiveAppRoot(): AccessibilityNodeInfo? {
+  private fun getActiveAppRoot(expectedPlatform: String? = null): AccessibilityNodeInfo? {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       try {
-        val appWin = windows?.firstOrNull {
-          it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive
-        } ?: windows?.firstOrNull {
+        val allWins = windows
+        if (expectedPlatform != null && allWins != null) {
+          val matchingWin = allWins.firstOrNull { win ->
+            val pkg = win.root?.packageName?.toString()
+            win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+              pkg != null &&
+              ShortVideoDetectorRegistry.packagePlatformMap[pkg] == expectedPlatform
+          }
+          if (matchingWin?.root != null) {
+            return matchingWin.root
+          }
+        }
+        val appWin = allWins?.firstOrNull {
+          it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive && it.root != null
+        } ?: allWins?.firstOrNull {
           it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root != null
         }
         if (appWin?.root != null) {
@@ -342,9 +354,14 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
    */
   private fun evaluateShortVideoPlayer(platform: String): Boolean {
     val rule = ShortVideoDetectorRegistry.rules[platform] ?: return false
-    val root = getActiveAppRoot() ?: return false
+    val root = getActiveAppRoot(platform)
+    if (root == null) {
+      android.util.Log.d("ScrollMeterA11y", "eval $platform -> false (root=null)")
+      return false
+    }
     val rootPkg = root.packageName?.toString()
     if (rootPkg != null && ShortVideoDetectorRegistry.packagePlatformMap[rootPkg] != platform) {
+      android.util.Log.d("ScrollMeterA11y", "eval $platform -> false (rootPkg=$rootPkg)")
       return false
     }
 
@@ -383,8 +400,14 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
       if (!foundRequiredId && viewId.isNotEmpty() && rule.requiredViewIds.any { viewId == it }) {
         foundRequiredId = true
       }
-      if (!foundRequiredDesc && desc.isNotEmpty() && rule.requiredContentDescs.any { desc.contains(it, ignoreCase = true) }) {
-        foundRequiredDesc = true
+      if (!foundRequiredDesc && desc.isNotEmpty()) {
+        if (desc.contains("Swipe up to see more", ignoreCase = true) ||
+          (node.isSelected && desc.contains("Reels", ignoreCase = true)) ||
+          (rule.requiredContentDescs.any { desc.equals(it, ignoreCase = true) } &&
+            run { node.getBoundsInScreen(rect); rect.top < 250 })
+        ) {
+          foundRequiredDesc = true
+        }
       }
       if (!foundFullScreenPager && (cls.contains("ViewPager") || cls.contains("RecyclerView"))) {
         node.getBoundsInScreen(rect)
