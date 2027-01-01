@@ -577,7 +577,7 @@ class GoalCallActivity : Activity() {
         val tTime = item.optString("timeStr", "")
         val row = TextView(this).apply {
           text = "• $tTitle" + (if (tTime.isNotEmpty()) " ($tTime)" else "") +
-            (if (tNote.isNotEmpty()) "\n  $tNote" else "")
+            (if (tNote.isNotEmpty()) "\\n  $tNote" else "")
           setTextColor(Color.parseColor("#e2e8f0"))
           textSize = 13f
           setPadding(16, 8, 16, 8)
