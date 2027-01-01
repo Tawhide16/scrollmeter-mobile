@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { GoalTask } from '../types/goals';
+import { syncTasksToDatePartitionedDb } from './daily-db';
 
 export { computeGoalTriggerTime, formatTimeDisplay } from './goal-time';
 
@@ -36,6 +37,7 @@ export async function loadGoalTasks(): Promise<GoalTask[]> {
 export async function saveGoalTasks(tasks: GoalTask[]): Promise<void> {
   try {
     await AsyncStorage.setItem(GOALS_STORAGE_KEY, JSON.stringify(tasks));
+    await syncTasksToDatePartitionedDb(tasks);
   } catch (err) {
     console.warn('Failed to save goal tasks:', err);
   }

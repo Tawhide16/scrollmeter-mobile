@@ -17,6 +17,7 @@ interface GoalAlarmNativeType {
   ): Promise<boolean>;
   cancelTaskAlarm(taskId: string): Promise<boolean>;
   testIncomingCallNow(title: string, note: string, voiceUri: string): Promise<boolean>;
+  consumePendingTaskUpdates?(): Promise<PendingNativeTaskUpdate[]>;
   checkPermissions(): Promise<{
     notificationsGranted: boolean;
     exactAlarmGranted: boolean;
@@ -80,6 +81,22 @@ export function openGoalNotificationSettings(): void {
 
 export function openBatteryOptimizationSettings(): void {
   NativeGoalAlarm?.openBatteryOptimizationSettings();
+}
+
+export interface PendingNativeTaskUpdate {
+  taskId: string;
+  action: 'done' | 'snooze' | string;
+  snoozeUntilMs?: number;
+}
+
+export async function consumePendingNativeTaskUpdates(): Promise<PendingNativeTaskUpdate[]> {
+  if (!NativeGoalAlarm?.consumePendingTaskUpdates) return [];
+  try {
+    const res = await NativeGoalAlarm.consumePendingTaskUpdates();
+    return Array.isArray(res) ? res : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function testIncomingGoalCall(task: {

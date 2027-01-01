@@ -1,0 +1,132 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Directory, File, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
+import { GoalTask } from '../types/goals';
+import {
+  TWENTY_FOUR_HOURS_MS,
+  shouldShowDailyPopup,
+  computeDailyTaskMetrics,
+} from './daily-metrics';
+
+export { TWENTY_FOUR_HOURS_MS, shouldShowDailyPopup, computeDailyTaskMetrics };
+const DAILY_ENTRIES_KEY = 'scrollmeter_daily_entries_v1';
+const POPUP_LAST_AT_KEY = 'scrollmeter_daily_popup_last_at_v1';
+
+export interface DailyEntryRecord {
+  dateStr: string; // YYYY-MM-DD
+  careerGoal: string;
+  primarySkill: string;
+  microHabit: string;
+  alertThresholdMinutes: number;
+  dismissed?: boolean;
+  updatedAt: number;
+}
+
+export interface DailyDaySnapshot {
+  dateStr: string;
+  tasks: GoalTask[];
+  entry: DailyEntryRecord | null;
+  updatedAt: number;
+}
+
+function getDailyDbDir(): Directory | null {
+  if (Platform.OS === 'web') return null;
+  return new Directory(Paths.document, 'daily_db');
+}
+
+function ensureDailyDbDir(): Directory | null {
+  const dir = getDailyDbDir();
+  if (!dir) return null;
+  if (!dir.exists) {
+    dir.create({ intermediates: true, idempotent: true });
+  }
+  return dir;
+}
+
+export async function loadLastDailyPopupTimestamp(): Promise<number | undefined> {
+  try {
+    const raw = await AsyncStorage.getItem(POPUP_LAST_AT_KEY);
+    if (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    const dir = getDailyDbDir();
+    if (dir && dir.exists) {
+      const metaFile = new File(dir, 'popup_meta.json');
+      if (metaFile.exists) {
+        const txt = await metaFile.text();
+        const parsed = JSON.parse(txt);
+        if (typeof parsed?.lastPopupAt === 'number' && parsed.lastPopupAt > 0) {
+          return parsed.lastPopupAt;
+        }
+      }
+    }
+  } catch {
+    // ignore read errors
+  }
+  return undefined;
+}
+
+export async function saveLastDailyPopupTimestamp(tsMs: number): Promise<void> {
+  try {
+    await AsyncStorage.setItem(POPUP_LAST_AT_KEY, String(tsMs));
+    const dir = ensureDailyDbDir();
+    if (dir) {
+      const metaFile = new File(dir, 'popup_meta.json');
+      metaFile.write(JSON.stringify({ lastPopupAt: tsMs }));
+    }
+  } catch (err) {
+    console.warn('Failed to save daily popup timestamp:', err);
+  }
+}
+
+export async function loadAllDailyEntries(): Promise<Record<string, DailyEntryRecord>> {
+  try {
+    const raw = await AsyncStorage.getItem(DAILY_ENTRIES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+export async function saveDailyEntryForDate(entry: DailyEntryRecord): Promise<void> {
+  try {
+    const all = await loadAllDailyEntries();
+    all[entry.dateStr] = entry;
+    await AsyncStorage.setItem(DAILY_ENTRIES_KEY, JSON.stringify(all));
+
+    const dir = ensureDailyDbDir();
+    if (dir) {
+      const dayFile = new File(dir, `${entry.dateStr}_entry.json`);
+      dayFile.write(JSON.stringify(entry));
+    }
+  } catch (err) {
+    console.warn('Failed to save daily entry:', err);
+  }
+}
+
+/**
+ * Mirrors each date's tasks into its own date-keyed file under Paths.document/daily_db/
+ * so older days remain safely persisted across restarts, updates, and offline use.
+ */
+export async function syncTasksToDatePartitionedDb(tasks: GoalTask[]): Promise<void> {
+  try {
+    const dir = ensureDailyDbDir();
+    if (!dir) return;
+    const byDate: Record<string, GoalTask[]> = {};
+    for (const t of tasks) {
+      if (!byDate[t.dateStr]) byDate[t.dateStr] = [];
+      byDate[t.dateStr].push(t);
+    }
+    for (const [dateStr, dayTasks] of Object.entries(byDate)) {
+      const dayFile = new File(dir, `${dateStr}_tasks.json`);
+      dayFile.write(JSON.stringify(dayTasks));
+    }
+  } catch (err) {
+    console.warn('Failed to mirror date-partitioned tasks:', err);
+  }
+}

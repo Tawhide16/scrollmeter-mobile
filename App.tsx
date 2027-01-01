@@ -19,6 +19,7 @@ import {
   ArrowDownCircle,
 } from 'lucide-react-native';
 import { ViewingEvent, UserSettings, Platform, UserGoalProfile } from './src/types/scrollmeter';
+import { GoalTask } from './src/types/goals';
 import {
   loadStoredEvents,
   saveStoredEvents,
@@ -26,7 +27,19 @@ import {
   saveStoredSettings,
   permanentlyDeleteAllLocalData,
 } from './src/utils/storage';
-import { DEFAULT_USER_SETTINGS, generateSeedEvents } from './src/utils/mock-data';
+import { loadGoalTasks, saveGoalTasks } from './src/utils/goals-storage';
+import {
+  consumePendingNativeTaskUpdates,
+  cancelGoalTaskAlarm,
+} from './src/utils/goal-alarms';
+import {
+  shouldShowDailyPopup,
+  loadLastDailyPopupTimestamp,
+  saveLastDailyPopupTimestamp,
+  saveDailyEntryForDate,
+} from './src/utils/daily-db';
+import { PermissionSetupModal } from './src/components/PermissionSetupModal';
+import { DEFAULT_USER_SETTINGS } from './src/utils/mock-data';
 import { createViewingEvent, isDuplicateEvent } from './src/utils/event-normaliser';
 import { toDateKey } from './src/utils/analytics';
 import { syncAndroidUsageEvents } from './src/utils/android-usage-tracker';
@@ -51,15 +64,62 @@ type MobileTab = 'overview' | 'history' | 'goals' | 'simulator' | 'creators' | '
 export default function App() {
   const [events, setEvents] = useState<ViewingEvent[]>([]);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
+  const [goalTasks, setGoalTasks] = useState<GoalTask[]>([]);
+  const [lastPopupAt, setLastPopupAt] = useState<number>(0);
+  const [showPermissionModal, setShowPermissionModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<MobileTab>('overview');
   const [historyPlatformFilter, setHistoryPlatformFilter] = useState<Platform | 'all'>('all');
   const [updateInfo, setUpdateInfo] = useState<AppUpdateStatus | null>(null);
 
+  const applyPendingNativeUpdates = async (currentTasks: GoalTask[]): Promise<GoalTask[]> => {
+    const updates = await consumePendingNativeTaskUpdates();
+    if (!updates.length) return currentTasks;
+
+    let changed = false;
+    const next = currentTasks.map((task) => {
+      const upd = updates.find((u) => u.taskId === task.id);
+      if (!upd) return task;
+      if (upd.action === 'done') {
+        changed = true;
+        cancelGoalTaskAlarm(task.id).catch(() => {});
+        return { ...task, completed: true, updatedAt: Date.now() };
+      }
+      if (upd.action === 'snooze' && upd.snoozeUntilMs) {
+        changed = true;
+        const d = new Date(upd.snoozeUntilMs);
+        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+          d.getDate()
+        ).padStart(2, '0')}`;
+        const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(
+          d.getMinutes()
+        ).padStart(2, '0')}`;
+        return { ...task, dateStr, timeStr, updatedAt: Date.now() };
+      }
+      return task;
+    });
+
+    if (changed) {
+      await saveGoalTasks(next);
+    }
+    return next;
+  };
+
   useEffect(() => {
-    Promise.all([loadStoredEvents(), loadStoredSettings()]).then(([ev, st]) => {
+    Promise.all([
+      loadStoredEvents(),
+      loadStoredSettings(),
+      loadGoalTasks(),
+      loadLastDailyPopupTimestamp(),
+    ]).then(async ([ev, st, tasks, popupTs]) => {
+      const syncedTasks = await applyPendingNativeUpdates(tasks);
       setEvents(ev);
       setSettings(st);
+      setGoalTasks(syncedTasks);
+      setLastPopupAt(Math.max(popupTs || 0, st.goalProfile?.lastPopupAt || 0));
+      if (!st.permissionSetupCompleted) {
+        setShowPermissionModal(true);
+      }
       setLoading(false);
     });
 
@@ -68,44 +128,70 @@ export default function App() {
     });
   }, []);
 
-  // Auto-sync live Android Accessibility reel counts & watch duration into Dashboard
   useEffect(() => {
     if (loading) return;
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state === 'active') {
+        const latest = await loadGoalTasks();
+        const synced = await applyPendingNativeUpdates(latest);
+        setGoalTasks(synced);
+      }
+    });
+    return () => sub.remove();
+  }, [loading]);
+
+  // Auto-sync live Android Accessibility reel counts & watch duration into Dashboard
+  const mergeSyncedEvents = (syncedEvents: ViewingEvent[]) => {
+    const syncedDayPrefix = `_${toDateKey(new Date())}`;
+    const enabledSynced = syncedEvents.filter(
+      (e) => settings.enabledPlatforms[e.platform] !== false
+    );
+    setEvents((prev) => {
+      const filtered = prev.filter(
+        (e) =>
+          !(
+            (e.contentId.startsWith('live_scroll_') ||
+              e.contentId.startsWith('live_watch_') ||
+              e.contentId.startsWith('android_est_')) &&
+            e.contentId.includes(syncedDayPrefix)
+          )
+      );
+      const existingIds = new Set(filtered.map((e) => e.eventId));
+      const fresh = enabledSynced.filter((e) => !existingIds.has(e.eventId));
+      return [...fresh, ...filtered].sort((a, b) => b.startedAt - a.startedAt);
+    });
+  };
+
+  useEffect(() => {
+    if (loading || settings.trackingPaused) return;
     let cancelled = false;
 
     const runSync = async () => {
       try {
         const res = await syncAndroidUsageEvents();
-        if (cancelled || !res.available || res.events.length === 0) return;
-        const syncedDayPrefix = `_${toDateKey(new Date())}`;
-        setEvents((prev) => {
-          const filtered = prev.filter(
-            (e) =>
-              !(
-                (e.contentId.startsWith('live_scroll_') ||
-                  e.contentId.startsWith('live_watch_') ||
-                  e.contentId.startsWith('android_est_')) &&
-                e.contentId.includes(syncedDayPrefix)
-              )
-          );
-          const existingIds = new Set(filtered.map((e) => e.eventId));
-          const fresh = res.events.filter((e) => !existingIds.has(e.eventId));
-          return [...fresh, ...filtered].sort((a, b) => b.startedAt - a.startedAt);
-        });
+        if (cancelled || !res.available) return;
+        mergeSyncedEvents(res.events);
       } catch {
         // Keep existing local events if native sync fails
       }
     };
 
     runSync();
+    const intervalId = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        runSync();
+      }
+    }, 5000);
+
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') runSync();
     });
     return () => {
       cancelled = true;
+      clearInterval(intervalId);
       sub.remove();
     };
-  }, [loading]);
+  }, [loading, settings.trackingPaused, settings.enabledPlatforms]);
 
   useEffect(() => {
     if (!loading) {
@@ -186,10 +272,6 @@ export default function App() {
     });
   };
 
-  const handleResetSeed = () => {
-    setEvents(generateSeedEvents());
-  };
-
   const handleClearAll = async () => {
     setEvents([]);
     await permanentlyDeleteAllLocalData();
@@ -208,17 +290,75 @@ export default function App() {
     );
   }
 
-  // Show Career & Goal Onboarding on first install until completed
-  if (!settings.goalProfile?.onboardingCompleted) {
+  // Show Career & Goal Onboarding on first install OR once 24 hours have passed since last popup
+  const effectiveLastPopupAt = Math.max(lastPopupAt, settings.goalProfile?.lastPopupAt || 0);
+  const isFirstInstallOnboarding = !settings.goalProfile?.onboardingCompleted;
+  const isDailyResetPopup =
+    !isFirstInstallOnboarding && shouldShowDailyPopup(effectiveLastPopupAt, Date.now());
+
+  if (isFirstInstallOnboarding || isDailyResetPopup) {
     return (
       <SafeAreaProvider>
         <StatusBar style="light" />
         <OnboardingGoalScreen
           initialGoal={settings.goalProfile}
-          onComplete={(goal: UserGoalProfile) =>
-            setSettings((prev) => ({ ...prev, goalProfile: goal }))
+          isDailyReset={isDailyResetPopup}
+          onComplete={(goal: UserGoalProfile) => {
+            const nowMs = Date.now();
+            const updatedGoal: UserGoalProfile = {
+              ...goal,
+              onboardingCompleted: true,
+              lastPopupAt: nowMs,
+            };
+            saveLastDailyPopupTimestamp(nowMs);
+            setLastPopupAt(nowMs);
+            saveDailyEntryForDate({
+              dateStr: toDateKey(new Date()),
+              careerGoal: updatedGoal.careerGoal,
+              primarySkill: updatedGoal.primarySkill,
+              microHabit: updatedGoal.microHabit,
+              alertThresholdMinutes: updatedGoal.alertThresholdMinutes,
+              dismissed: false,
+              updatedAt: nowMs,
+            });
+            setSettings((prev) => ({ ...prev, goalProfile: updatedGoal }));
+          }}
+          onDismiss={
+            isDailyResetPopup
+              ? () => {
+                  const nowMs = Date.now();
+                  saveLastDailyPopupTimestamp(nowMs);
+                  setLastPopupAt(nowMs);
+                  saveDailyEntryForDate({
+                    dateStr: toDateKey(new Date()),
+                    careerGoal: settings.goalProfile?.careerGoal || '',
+                    primarySkill: settings.goalProfile?.primarySkill || '',
+                    microHabit: settings.goalProfile?.microHabit || '',
+                    alertThresholdMinutes: settings.goalProfile?.alertThresholdMinutes || 30,
+                    dismissed: true,
+                    updatedAt: nowMs,
+                  });
+                  setSettings((prev) => ({
+                    ...prev,
+                    goalProfile: {
+                      ...(prev.goalProfile || {
+                        careerGoal: '',
+                        primarySkill: '',
+                        microHabit: '',
+                        alertThresholdMinutes: 30,
+                        onboardingCompleted: true,
+                      }),
+                      onboardingCompleted: true,
+                      lastPopupAt: nowMs,
+                    },
+                  }));
+                }
+              : undefined
           }
           onRestoreVault={(uri, restoredEvents, restoredSettings) => {
+            const nowMs = Date.now();
+            saveLastDailyPopupTimestamp(nowMs);
+            setLastPopupAt(nowMs);
             setEvents(restoredEvents);
             setSettings((prev) => ({
               ...(restoredSettings || prev),
@@ -231,6 +371,7 @@ export default function App() {
                   alertThresholdMinutes: 30,
                 }),
                 onboardingCompleted: true,
+                lastPopupAt: nowMs,
               },
             }));
           }}
@@ -298,6 +439,7 @@ export default function App() {
             <OverviewScreen
               events={events}
               settings={settings}
+              goalTasks={goalTasks}
               onNavigateTab={setActiveTab}
               onSelectPlatformFilter={(p) => {
                 setHistoryPlatformFilter(p);
@@ -331,7 +473,9 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'goals' && <GoalsScreen />}
+          {activeTab === 'goals' && (
+            <GoalsScreen externalTasks={goalTasks} onTasksChange={setGoalTasks} />
+          )}
 
           {activeTab === 'creators' && <CreatorsScreen events={events} />}
 
@@ -341,8 +485,9 @@ export default function App() {
               settings={settings}
               onUpdateSettings={setSettings}
               onImportEvents={handleImportEvents}
-              onResetSeed={handleResetSeed}
+              onSyncLiveEvents={mergeSyncedEvents}
               onClearAll={handleClearAll}
+              onOpenPermissionSetup={() => setShowPermissionModal(true)}
             />
           )}
         </View>
@@ -379,6 +524,14 @@ export default function App() {
             );
           })}
         </View>
+        {/* First-Launch Step-by-Step Permission Setup */}
+        <PermissionSetupModal
+          visible={showPermissionModal}
+          onComplete={() => {
+            setShowPermissionModal(false);
+            setSettings((prev) => ({ ...prev, permissionSetupCompleted: true }));
+          }}
+        />
       </SafeAreaView>
     </SafeAreaProvider>
   );

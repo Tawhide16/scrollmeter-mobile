@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { toDateKey } from './analytics';
 import { UserGoalProfile } from '../types/scrollmeter';
 
 if (Platform.OS !== 'web') {
@@ -122,7 +123,7 @@ export async function maybeSendGoalThresholdNotification(
   const threshold = goalProfile?.alertThresholdMinutes || 30;
   if (todayMinutes < threshold) return false;
 
-  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayKey = toDateKey(new Date());
   const bucket = Math.floor(todayMinutes / threshold) * threshold;
   const stamp = `${todayKey}_${bucket}`;
 

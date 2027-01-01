@@ -92,10 +92,16 @@ function getRelativeTimeString(offsetMinutes: number): { dateStr: string; timeSt
   return { dateStr, timeStr: `${hh}:${mm}` };
 }
 
-export function GoalsScreen() {
+interface GoalsScreenProps {
+  externalTasks?: GoalTask[];
+  onTasksChange?: (next: GoalTask[]) => void;
+}
+
+export function GoalsScreen({ externalTasks, onTasksChange }: GoalsScreenProps = {}) {
   const todayStr = toDateKey(new Date());
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [tasks, setTasks] = useState<GoalTask[]>([]);
+  const [internalTasks, setInternalTasks] = useState<GoalTask[]>([]);
+  const tasks = externalTasks ?? internalTasks;
 
   // Modal state
   const [modalVisible, setModalVisible] = useState(false);
@@ -122,7 +128,9 @@ export function GoalsScreen() {
   const [perms, setPerms] = useState<GoalAlarmPermissions | null>(null);
 
   useEffect(() => {
-    loadGoalTasks().then(setTasks);
+    if (!externalTasks) {
+      loadGoalTasks().then(setInternalTasks);
+    }
     checkGoalAlarmPermissions().then(setPerms);
     return () => {
       previewPlayer?.remove();
@@ -130,8 +138,12 @@ export function GoalsScreen() {
   }, []);
 
   const persistTasks = async (next: GoalTask[]) => {
-    setTasks(next);
-    await saveGoalTasks(next);
+    if (onTasksChange) {
+      onTasksChange(next);
+    } else {
+      setInternalTasks(next);
+      await saveGoalTasks(next);
+    }
   };
 
   const openAddModal = () => {

@@ -68,8 +68,9 @@ interface SettingsScreenProps {
   settings: UserSettings;
   onUpdateSettings: (next: UserSettings) => void;
   onImportEvents: (imported: ViewingEvent[]) => void;
-  onResetSeed: () => void;
+  onSyncLiveEvents?: (events: ViewingEvent[]) => void;
   onClearAll: () => void;
+  onOpenPermissionSetup?: () => void;
 }
 
 export function SettingsScreen({
@@ -77,8 +78,9 @@ export function SettingsScreen({
   settings,
   onUpdateSettings,
   onImportEvents,
-  onResetSeed,
+  onSyncLiveEvents,
   onClearAll,
+  onOpenPermissionSetup,
 }: SettingsScreenProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [floatingOverlayEnabled, setFloatingOverlayEnabledState] = useState(true);
@@ -409,6 +411,16 @@ export function SettingsScreen({
           </TouchableOpacity>
         </View>
 
+        {onOpenPermissionSetup && (
+          <TouchableOpacity
+            style={[styles.actionBtnFull, { marginTop: 8 }]}
+            onPress={onOpenPermissionSetup}
+          >
+            <ShieldCheck size={15} color={COLORS.accent} />
+            <Text style={styles.actionBtnText}>Review Setup Permissions (Guided)</Text>
+          </TouchableOpacity>
+        )}
+
         <View style={styles.btnGrid}>
           <TouchableOpacity
             style={styles.actionBtn}
@@ -421,10 +433,19 @@ export function SettingsScreen({
                 );
                 return;
               }
+              if (res.events.length > 0) {
+                if (onSyncLiveEvents) {
+                  onSyncLiveEvents(res.events);
+                } else {
+                  onImportEvents(res.events);
+                }
+              }
               if (!res.granted) {
                 Alert.alert(
                   'Usage Access Required',
-                  'Please grant Usage Access to ScrollMeter in Android Settings.',
+                  res.events.length > 0
+                    ? `Synced ${res.events.length} live reel events, but please grant Usage Access for full app-time fallback.`
+                    : 'Please grant Usage Access to ScrollMeter in Android Settings.',
                   [
                     { text: 'Cancel', style: 'cancel' },
                     { text: 'Open Settings', onPress: openAndroidUsageSettings },
@@ -433,7 +454,6 @@ export function SettingsScreen({
                 return;
               }
               if (res.events.length > 0) {
-                onImportEvents(res.events);
                 notify(`Synced ${res.events.length} Android reel/usage events!`);
               } else {
                 notify('No new short-form app usage recorded today.');
@@ -660,28 +680,21 @@ export function SettingsScreen({
         </TouchableOpacity>
       </View>
 
-      {/* Danger / Demo Zone */}
+      {/* Data Management */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Data Management</Text>
-        <View style={styles.btnGrid}>
-          <TouchableOpacity style={styles.secondaryBtn} onPress={onResetSeed}>
-            <RefreshCw size={14} color={COLORS.textSecondary} />
-            <Text style={styles.secondaryBtnText}>Load Demo Data</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.dangerBtn}
-            onPress={() =>
-              Alert.alert('Delete All Data?', 'All local history will be erased.', [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Delete', style: 'destructive', onPress: onClearAll },
-              ])
-            }
-          >
-            <Trash2 size={14} color={COLORS.rose} />
-            <Text style={styles.dangerBtnText}>Delete All Data</Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          style={styles.dangerBtn}
+          onPress={() =>
+            Alert.alert('Delete All Data?', 'All local history will be erased.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Delete', style: 'destructive', onPress: onClearAll },
+            ])
+          }
+        >
+          <Trash2 size={14} color={COLORS.rose} />
+          <Text style={styles.dangerBtnText}>Delete All Data</Text>
+        </TouchableOpacity>
       </View>
     </ScrollView>
   );

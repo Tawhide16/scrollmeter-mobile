@@ -15,7 +15,13 @@ export async function loadStoredEvents(): Promise<ViewingEvent[]> {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed;
+        // Strip any legacy dummy/seed events so only real tracked data is shown
+        return parsed.filter(
+          (e) =>
+            typeof e?.eventId === 'string' &&
+            !e.eventId.startsWith('seed_') &&
+            !e.eventId.startsWith('hist_')
+        );
       }
     }
   } catch (err) {

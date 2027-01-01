@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { computeGoalTriggerTime, formatTimeDisplay } from './goal-time';
 import type { GoalTask } from '../types/goals';
 import { buildSyncedUsageEvents } from './usage-sync-helpers';
+import {
+  shouldShowDailyPopup,
+  computeDailyTaskMetrics,
+  TWENTY_FOUR_HOURS_MS,
+} from './daily-metrics';
 
 /**
  * Pure scheduling decision helper mirroring syncGoalTaskAlarm rules:
@@ -102,4 +107,68 @@ test('syncAndroidUsageEvents avoids double counting live platforms and labels es
   assert.ok(ytEvents.every((e) => e.detectionConfidence === 'high'));
   assert.ok(igEvents.length > 0);
   assert.ok(igEvents.every((e) => (e.title ?? '').startsWith('Estimated') && e.detectionConfidence === 'medium'));
+});
+
+test('shouldShowDailyPopup suppresses before 24h and resets after 24h', () => {
+  const baseMs = new Date(2026, 11, 27, 9, 0, 0).getTime();
+  assert.equal(shouldShowDailyPopup(undefined, baseMs), true);
+  assert.equal(shouldShowDailyPopup(0, baseMs), true);
+  assert.equal(shouldShowDailyPopup(baseMs, baseMs + TWENTY_FOUR_HOURS_MS - 1000), false);
+  assert.equal(shouldShowDailyPopup(baseMs, baseMs + TWENTY_FOUR_HOURS_MS), true);
+});
+
+test('computeDailyTaskMetrics computes real total, completed, pending, upcoming, and empty state', () => {
+  const now = new Date(2026, 11, 27, 10, 0, 0).getTime();
+  const empty = computeDailyTaskMetrics([], '2026-12-27', now);
+  assert.deepEqual(empty, { total: 0, completed: 0, pending: 0, upcoming: [] });
+
+  const tasks: GoalTask[] = [
+    {
+      id: 'a',
+      title: 'Done task',
+      dateStr: '2026-12-27',
+      timeStr: '08:00',
+      priority: 'important',
+      completed: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'b',
+      title: 'Missed earlier',
+      dateStr: '2026-12-27',
+      timeStr: '09:00',
+      priority: 'medium',
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'c',
+      title: 'Upcoming later',
+      dateStr: '2026-12-27',
+      timeStr: '14:30',
+      priority: 'important',
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'd',
+      title: 'Tomorrow task',
+      dateStr: '2026-12-28',
+      timeStr: '10:00',
+      priority: 'important',
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const metrics = computeDailyTaskMetrics(tasks, '2026-12-27', now);
+  assert.equal(metrics.total, 3);
+  assert.equal(metrics.completed, 1);
+  assert.equal(metrics.pending, 2);
+  assert.equal(metrics.upcoming.length, 1);
+  assert.equal(metrics.upcoming[0].id, 'c');
 });

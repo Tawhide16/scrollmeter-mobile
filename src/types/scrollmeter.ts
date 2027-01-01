@@ -22,6 +22,7 @@ export interface UserGoalProfile {
   microHabit: string;       // e.g. "Practice 15 English words"
   alertThresholdMinutes: number; // 30 or 40 minutes
   onboardingCompleted: boolean;
+  lastPopupAt?: number;     // timestamp ms of last completed or dismissed daily popup
 }
 
 export interface UserSettings {
@@ -35,6 +36,7 @@ export interface UserSettings {
   overlayTrackerEnabled?: boolean; // floating badge on IG/YT/FB
   deviceVaultUri?: string; // SAF directory URI surviving uninstall
   goalProfile?: UserGoalProfile;
+  permissionSetupCompleted?: boolean;
   inPageIndicatorEnabled: boolean;
   inPageIndicatorPosition: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
   retentionDays: number; // 7, 30, 90, 0 (forever)

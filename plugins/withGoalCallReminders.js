@@ -190,7 +190,10 @@ data class QueuedGoalCall(
   val taskId: String,
   val title: String,
   val note: String,
-  val voiceUri: String
+  val voiceUri: String,
+  val dateStr: String = "",
+  val timeStr: String = "",
+  val dueTasksJson: String = "[]"
 )
 
 class GoalCallForegroundService : Service() {
@@ -220,7 +223,10 @@ class GoalCallForegroundService : Service() {
           taskId = intent.getStringExtra("taskId") ?: "call_\${System.currentTimeMillis()}",
           title = intent.getStringExtra("title") ?: "Important Goal",
           note = intent.getStringExtra("note") ?: "",
-          voiceUri = intent.getStringExtra("voiceUri") ?: ""
+          voiceUri = intent.getStringExtra("voiceUri") ?: "",
+          dateStr = intent.getStringExtra("dateStr") ?: "",
+          timeStr = intent.getStringExtra("timeStr") ?: "",
+          dueTasksJson = intent.getStringExtra("dueTasksJson") ?: "[]"
         )
         if (currentCall == null) {
           beginCall(call)
@@ -262,6 +268,9 @@ class GoalCallForegroundService : Service() {
       putExtra("title", call.title)
       putExtra("note", call.note)
       putExtra("voiceUri", call.voiceUri)
+      putExtra("dateStr", call.dateStr)
+      putExtra("timeStr", call.timeStr)
+      putExtra("dueTasksJson", call.dueTasksJson)
       putExtra("autoReceive", false)
     }
     val fullScreenPending = PendingIntent.getActivity(
@@ -280,6 +289,9 @@ class GoalCallForegroundService : Service() {
       putExtra("title", call.title)
       putExtra("note", call.note)
       putExtra("voiceUri", call.voiceUri)
+      putExtra("dateStr", call.dateStr)
+      putExtra("timeStr", call.timeStr)
+      putExtra("dueTasksJson", call.dueTasksJson)
       putExtra("autoReceive", true)
     }
     val receivePending = PendingIntent.getActivity(
@@ -316,8 +328,8 @@ class GoalCallForegroundService : Service() {
       .setAutoCancel(false)
       .setFullScreenIntent(fullScreenPending, true)
       .setContentIntent(fullScreenPending)
-      .addAction(Notification.Action.Builder(null, "Cut", cutPending).build())
-      .addAction(Notification.Action.Builder(null, "Receive", receivePending).build())
+      .addAction(Notification.Action.Builder(null, "Snooze", cutPending).build())
+      .addAction(Notification.Action.Builder(null, "Accept", receivePending).build())
       .build()
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -446,13 +458,19 @@ class GoalCallActivity : Activity() {
 
   private var statusView: TextView? = null
   private var titleView: TextView? = null
+  private var timeView: TextView? = null
   private var noteView: TextView? = null
-  private var receiveBtn: Button? = null
-  private var cutBtn: Button? = null
+  private var dueListView: LinearLayout? = null
+  private var acceptBtn: Button? = null
+  private var snoozeBtn: Button? = null
+  private var doneBtn: Button? = null
   private var taskId: String = ""
   private var taskTitle: String = "Important Goal"
   private var taskNote: String = ""
   private var voiceUri: String = ""
+  private var taskDateStr: String = ""
+  private var taskTimeStr: String = ""
+  private var dueTasksJson: String = "[]"
 
   private val closeReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -503,22 +521,71 @@ class GoalCallActivity : Activity() {
     taskTitle = intent?.getStringExtra("title") ?: "Important Goal"
     taskNote = intent?.getStringExtra("note") ?: ""
     voiceUri = intent?.getStringExtra("voiceUri") ?: ""
+    taskDateStr = intent?.getStringExtra("dateStr") ?: ""
+    taskTimeStr = intent?.getStringExtra("timeStr") ?: ""
+    dueTasksJson = intent?.getStringExtra("dueTasksJson") ?: "[]"
     val autoReceive = (intent?.getBooleanExtra("autoReceive", false) == true) ||
       (intent?.action == "com.scrollmeter.mobile.ACTION_AUTO_RECEIVE_CALL")
 
     titleView?.text = taskTitle
-    noteView?.text = taskNote
-    noteView?.visibility = if (taskNote.isNotEmpty()) View.VISIBLE else View.GONE
+    val scheduledLabel = when {
+      taskDateStr.isNotEmpty() && taskTimeStr.isNotEmpty() -> "Scheduled: $taskDateStr at $taskTimeStr"
+      taskTimeStr.isNotEmpty() -> "Scheduled at $taskTimeStr"
+      taskDateStr.isNotEmpty() -> "Date: $taskDateStr"
+      else -> "Scheduled: Now"
+    }
+    timeView?.text = scheduledLabel
+    noteView?.text = if (taskNote.isNotEmpty()) taskNote else "No extra requirement/note entered."
+
+    renderDueTasksList()
 
     if (autoReceive) {
-      handleReceive()
+      handleAccept()
     } else {
       statusView?.text = "Incoming Reminder Call..."
-      receiveBtn?.visibility = View.VISIBLE
-      cutBtn?.text = "Cut"
+      acceptBtn?.visibility = View.VISIBLE
+      snoozeBtn?.visibility = View.VISIBLE
+      doneBtn?.visibility = View.VISIBLE
       if (!GoalCallAudioPlayer.isRinging && !GoalCallAudioPlayer.isPlayingVoice) {
         GoalCallAudioPlayer.startRinging(this)
       }
+    }
+  }
+
+  private fun renderDueTasksList() {
+    val container = dueListView ?: return
+    container.removeAllViews()
+    try {
+      val arr = org.json.JSONArray(dueTasksJson)
+      if (arr.length() <= 1) {
+        container.visibility = View.GONE
+        return
+      }
+      container.visibility = View.VISIBLE
+      val hdr = TextView(this).apply {
+        text = "Also due at this time (\${arr.length()} tasks):"
+        setTextColor(Color.parseColor("#72f534"))
+        textSize = 13f
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(0, 16, 0, 8)
+      }
+      container.addView(hdr)
+      for (i in 0 until arr.length()) {
+        val item = arr.optJSONObject(i) ?: continue
+        val tTitle = item.optString("title", "Task")
+        val tNote = item.optString("note", "")
+        val tTime = item.optString("timeStr", "")
+        val row = TextView(this).apply {
+          text = "• $tTitle" + (if (tTime.isNotEmpty()) " ($tTime)" else "") +
+            (if (tNote.isNotEmpty()) "\n  $tNote" else "")
+          setTextColor(Color.parseColor("#e2e8f0"))
+          textSize = 13f
+          setPadding(16, 8, 16, 8)
+        }
+        container.addView(row)
+      }
+    } catch (_: Exception) {
+      container.visibility = View.GONE
     }
   }
 
@@ -527,7 +594,7 @@ class GoalCallActivity : Activity() {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER_HORIZONTAL
       setBackgroundColor(Color.parseColor("#101511"))
-      setPadding(64, 160, 64, 120)
+      setPadding(52, 120, 52, 80)
     }
 
     val badge = TextView(this).apply {
@@ -546,86 +613,152 @@ class GoalCallActivity : Activity() {
     val st = TextView(this).apply {
       text = "Incoming Reminder Call..."
       setTextColor(Color.parseColor("#94a3b8"))
-      textSize = 15f
+      textSize = 14f
       gravity = Gravity.CENTER
-      setPadding(0, 60, 0, 16)
+      setPadding(0, 36, 0, 8)
     }
     statusView = st
 
     val titleTv = TextView(this).apply {
       text = taskTitle
       setTextColor(Color.WHITE)
-      textSize = 28f
+      textSize = 26f
       typeface = Typeface.DEFAULT_BOLD
       gravity = Gravity.CENTER
-      setPadding(0, 20, 0, 16)
+      setPadding(0, 12, 0, 8)
     }
     titleView = titleTv
 
+    val timeTv = TextView(this).apply {
+      text = ""
+      setTextColor(Color.parseColor("#72f534"))
+      textSize = 13f
+      typeface = Typeface.DEFAULT_BOLD
+      gravity = Gravity.CENTER
+      setPadding(0, 0, 0, 18)
+    }
+    timeView = timeTv
+
+    val scroll = android.widget.ScrollView(this).apply {
+      layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        0,
+        1f
+      ).apply {
+        topMargin = 8
+        bottomMargin = 24
+      }
+      background = GradientDrawable().apply {
+        setColor(Color.parseColor("#172219"))
+        cornerRadius = 24f
+        setStroke(2, Color.parseColor("#233125"))
+      }
+      setPadding(28, 24, 28, 24)
+    }
+
+    val scrollInner = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+    }
+
+    val reqLabel = TextView(this).apply {
+      text = "WHAT YOU WANTED TO DO"
+      setTextColor(Color.parseColor("#94a3b8"))
+      textSize = 11f
+      typeface = Typeface.DEFAULT_BOLD
+      setPadding(0, 0, 0, 8)
+    }
+
     val noteTv = TextView(this).apply {
       text = taskNote
-      setTextColor(Color.parseColor("#cbd5e1"))
-      textSize = 15f
-      gravity = Gravity.CENTER
-      visibility = View.GONE
-      setPadding(0, 8, 0, 40)
+      setTextColor(Color.parseColor("#f1f5f9"))
+      textSize = 16f
+      setLineSpacing(6f, 1.1f)
     }
     noteView = noteTv
 
-    val spacer = View(this).apply {
-      layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
+    val dueList = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+      setPadding(0, 16, 0, 0)
     }
+    dueListView = dueList
 
-    val btnRow = LinearLayout(this).apply {
+    scrollInner.addView(reqLabel)
+    scrollInner.addView(noteTv)
+    scrollInner.addView(dueList)
+    scroll.addView(scrollInner)
+
+    val topBtnRow = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER
       layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT,
         LinearLayout.LayoutParams.WRAP_CONTENT
-      )
+      ).apply {
+        bottomMargin = 18
+      }
     }
 
-    val cut = Button(this).apply {
-      text = "Cut"
-      setTextColor(Color.WHITE)
-      textSize = 16f
+    val snooze = Button(this).apply {
+      text = "Snooze"
+      setTextColor(Color.BLACK)
+      textSize = 15f
       typeface = Typeface.DEFAULT_BOLD
       background = GradientDrawable().apply {
-        setColor(Color.parseColor("#ef4444"))
+        setColor(Color.parseColor("#f59e0b"))
         cornerRadius = 99f
       }
-      layoutParams = LinearLayout.LayoutParams(0, 148, 1f).apply {
-        marginEnd = 24
+      layoutParams = LinearLayout.LayoutParams(0, 132, 1f).apply {
+        marginEnd = 14
       }
-      setOnClickListener { handleCut() }
+      setOnClickListener { handleSnooze() }
     }
-    cutBtn = cut
+    snoozeBtn = snooze
 
-    val receive = Button(this).apply {
-      text = "Receive"
+    val accept = Button(this).apply {
+      text = "Accept"
       setTextColor(Color.BLACK)
-      textSize = 16f
+      textSize = 15f
       typeface = Typeface.DEFAULT_BOLD
       background = GradientDrawable().apply {
         setColor(Color.parseColor("#72f534"))
         cornerRadius = 99f
       }
-      layoutParams = LinearLayout.LayoutParams(0, 148, 1f).apply {
-        marginStart = 24
+      layoutParams = LinearLayout.LayoutParams(0, 132, 1f).apply {
+        marginStart = 14
       }
-      setOnClickListener { handleReceive() }
+      setOnClickListener { handleAccept() }
     }
-    receiveBtn = receive
+    acceptBtn = accept
 
-    btnRow.addView(cut)
-    btnRow.addView(receive)
+    topBtnRow.addView(snooze)
+    topBtnRow.addView(accept)
+
+    val done = Button(this).apply {
+      text = "Mark as done"
+      setTextColor(Color.WHITE)
+      textSize = 15f
+      typeface = Typeface.DEFAULT_BOLD
+      background = GradientDrawable().apply {
+        setColor(Color.parseColor("#1e293b"))
+        cornerRadius = 99f
+        setStroke(2, Color.parseColor("#72f534"))
+      }
+      layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        128
+      )
+      setOnClickListener { handleMarkAsDone() }
+    }
+    doneBtn = done
 
     root.addView(badge)
     root.addView(st)
     root.addView(titleTv)
-    root.addView(noteTv)
-    root.addView(spacer)
-    root.addView(btnRow)
+    root.addView(timeTv)
+    root.addView(scroll)
+    root.addView(topBtnRow)
+    root.addView(done)
     setContentView(root)
   }
 
@@ -637,7 +770,21 @@ class GoalCallActivity : Activity() {
     }
   }
 
-  private fun handleReceive() {
+  private fun recordPendingTaskUpdate(actionType: String, snoozeTriggerMs: Long = 0L) {
+    if (taskId.isEmpty() || taskId.startsWith("test_call_")) return
+    try {
+      val prefs = getSharedPreferences("scrollmeter_pending_task_updates", Context.MODE_PRIVATE)
+      val obj = org.json.JSONObject().apply {
+        put("taskId", taskId)
+        put("action", actionType)
+        put("snoozeTriggerMs", snoozeTriggerMs)
+        put("updatedAt", System.currentTimeMillis())
+      }
+      prefs.edit().putString(taskId, obj.toString()).apply()
+    } catch (_: Exception) {}
+  }
+
+  private fun handleAccept() {
     dismissNotification()
     val ansIntent = Intent(this, GoalCallForegroundService::class.java).apply {
       action = GoalCallForegroundService.ACTION_ANSWER_CALL
@@ -645,18 +792,51 @@ class GoalCallActivity : Activity() {
     startService(ansIntent)
 
     statusView?.text = "Playing Voice Reminder..."
-    receiveBtn?.visibility = View.GONE
-    cutBtn?.text = "End Call"
+    acceptBtn?.visibility = View.GONE
 
-    GoalCallAudioPlayer.playVoiceOrDefault(this, voiceUri, taskTitle) {
+    val spokenText = if (taskNote.isNotEmpty()) "$taskTitle. $taskNote" else taskTitle
+    GoalCallAudioPlayer.playVoiceOrDefault(this, voiceUri, spokenText) {
       runOnUiThread {
         statusView?.text = "Reminder Complete"
       }
     }
   }
 
-  private fun handleCut() {
+  private fun handleSnooze() {
     dismissNotification()
+    val snoozeMs = System.currentTimeMillis() + 5 * 60 * 1000L
+    val cal = java.util.Calendar.getInstance().apply { timeInMillis = snoozeMs }
+    val dStr = String.format(
+      java.util.Locale.US,
+      "%04d-%02d-%02d",
+      cal.get(java.util.Calendar.YEAR),
+      cal.get(java.util.Calendar.MONTH) + 1,
+      cal.get(java.util.Calendar.DAY_OF_MONTH)
+    )
+    val tStr = String.format(
+      java.util.Locale.US,
+      "%02d:%02d",
+      cal.get(java.util.Calendar.HOUR_OF_DAY),
+      cal.get(java.util.Calendar.MINUTE)
+    )
+    if (taskId.isNotEmpty()) {
+      GoalAlarmScheduler.schedule(this, taskId, taskTitle, taskNote, "important", dStr, tStr, snoozeMs, voiceUri)
+      recordPendingTaskUpdate("snooze", snoozeMs)
+    }
+    val endIntent = Intent(this, GoalCallForegroundService::class.java).apply {
+      action = GoalCallForegroundService.ACTION_END_CALL
+    }
+    startService(endIntent)
+    GoalCallAudioPlayer.stopAll()
+    finishAndRemoveTask()
+  }
+
+  private fun handleMarkAsDone() {
+    dismissNotification()
+    if (taskId.isNotEmpty()) {
+      GoalAlarmScheduler.cancel(this, taskId)
+      recordPendingTaskUpdate("done")
+    }
     val endIntent = Intent(this, GoalCallForegroundService::class.java).apply {
       action = GoalCallForegroundService.ACTION_END_CALL
     }
@@ -894,6 +1074,51 @@ class GoalAlarmReceiver : BroadcastReceiver() {
     val note = intent.getStringExtra("note") ?: ""
     val priority = intent.getStringExtra("priority") ?: "important"
     val voiceUri = intent.getStringExtra("voiceUri") ?: ""
+    val dateStr = intent.getStringExtra("dateStr") ?: ""
+    val timeStr = intent.getStringExtra("timeStr") ?: ""
+
+    // Collect all important tasks scheduled at the same dateStr & timeStr before removing record
+    val dueArray = org.json.JSONArray()
+    val seenIds = mutableSetOf<String>()
+    val primaryObj = org.json.JSONObject().apply {
+      put("id", taskId)
+      put("title", title)
+      put("note", note)
+      put("dateStr", dateStr)
+      put("timeStr", timeStr)
+    }
+    dueArray.put(primaryObj)
+    seenIds.add(taskId)
+
+    if (priority == "important" && dateStr.isNotEmpty() && timeStr.isNotEmpty()) {
+      val prefs = context.getSharedPreferences("scrollmeter_goal_alarms", Context.MODE_PRIVATE)
+      for ((_, raw) in prefs.all) {
+        val str = raw as? String ?: continue
+        try {
+          val obj = org.json.JSONObject(str)
+          val otherId = obj.optString("taskId", "")
+          val otherPriority = obj.optString("priority", "important")
+          val otherDate = obj.optString("dateStr", "")
+          val otherTime = obj.optString("timeStr", "")
+          if (
+            otherId.isNotEmpty() &&
+            !seenIds.contains(otherId) &&
+            otherPriority == "important" &&
+            otherDate == dateStr &&
+            otherTime == timeStr
+          ) {
+            seenIds.add(otherId)
+            dueArray.put(org.json.JSONObject().apply {
+              put("id", otherId)
+              put("title", obj.optString("title", "Important Goal"))
+              put("note", obj.optString("note", ""))
+              put("dateStr", otherDate)
+              put("timeStr", otherTime)
+            })
+          }
+        } catch (_: Exception) {}
+      }
+    }
 
     GoalAlarmScheduler.removeAlarmRecord(context, taskId)
 
@@ -926,6 +1151,9 @@ class GoalAlarmReceiver : BroadcastReceiver() {
       putExtra("title", title)
       putExtra("note", note)
       putExtra("voiceUri", voiceUri)
+      putExtra("dateStr", dateStr)
+      putExtra("timeStr", timeStr)
+      putExtra("dueTasksJson", dueArray.toString())
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       context.startForegroundService(svcIntent)
@@ -1046,12 +1274,39 @@ class GoalAlarmModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun testIncomingCallNow(title: String, note: String, voiceUri: String, promise: Promise) {
     try {
+      val now = java.util.Calendar.getInstance()
+      val dateStr = String.format(
+        java.util.Locale.US,
+        "%04d-%02d-%02d",
+        now.get(java.util.Calendar.YEAR),
+        now.get(java.util.Calendar.MONTH) + 1,
+        now.get(java.util.Calendar.DAY_OF_MONTH)
+      )
+      val timeStr = String.format(
+        java.util.Locale.US,
+        "%02d:%02d",
+        now.get(java.util.Calendar.HOUR_OF_DAY),
+        now.get(java.util.Calendar.MINUTE)
+      )
+      val testId = "test_call_\${System.currentTimeMillis()}"
+      val dueArr = org.json.JSONArray().apply {
+        put(org.json.JSONObject().apply {
+          put("id", testId)
+          put("title", title)
+          put("note", note)
+          put("dateStr", dateStr)
+          put("timeStr", timeStr)
+        })
+      }
       val svcIntent = Intent(reactContext, GoalCallForegroundService::class.java).apply {
         action = GoalCallForegroundService.ACTION_START_CALL
-        putExtra("taskId", "test_call_\${System.currentTimeMillis()}")
+        putExtra("taskId", testId)
         putExtra("title", title)
         putExtra("note", note)
         putExtra("voiceUri", voiceUri)
+        putExtra("dateStr", dateStr)
+        putExtra("timeStr", timeStr)
+        putExtra("dueTasksJson", dueArr.toString())
       }
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         reactContext.startForegroundService(svcIntent)
@@ -1061,6 +1316,36 @@ class GoalAlarmModule(private val reactContext: ReactApplicationContext) :
       promise.resolve(true)
     } catch (e: Exception) {
       promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun consumePendingTaskUpdates(promise: Promise) {
+    try {
+      val prefs = reactContext.getSharedPreferences(
+        "scrollmeter_pending_task_updates",
+        Context.MODE_PRIVATE
+      )
+      val arr = Arguments.createArray()
+      for ((_, raw) in prefs.all) {
+        val str = raw as? String ?: continue
+        try {
+          val obj = org.json.JSONObject(str)
+          val item = Arguments.createMap()
+          item.putString("taskId", obj.optString("taskId", ""))
+          item.putString("action", obj.optString("action", ""))
+          if (obj.has("snoozeUntilMs")) {
+            item.putDouble("snoozeUntilMs", obj.optDouble("snoozeUntilMs", 0.0))
+          }
+          arr.pushMap(item)
+        } catch (_: Exception) {}
+      }
+      if (prefs.all.isNotEmpty()) {
+        prefs.edit().clear().apply()
+      }
+      promise.resolve(arr)
+    } catch (_: Exception) {
+      promise.resolve(Arguments.createArray())
     }
   }
 
@@ -1139,10 +1424,18 @@ class GoalAlarmModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun openBatteryOptimizationSettings() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-      val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      try {
+        val directIntent = Intent(
+          Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+          Uri.parse("package:" + reactContext.packageName)
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        reactContext.startActivity(directIntent)
+      } catch (_: Exception) {
+        val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        reactContext.startActivity(fallback)
       }
-      reactContext.startActivity(intent)
     }
   }
 }

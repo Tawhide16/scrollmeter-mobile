@@ -1,5 +1,6 @@
 import { NativeModules, Platform as RNPlatform } from 'react-native';
 import { Platform, ViewingEvent } from '../types/scrollmeter';
+import { toDateKey } from './analytics';
 import {
   buildSyncedUsageEvents,
   LiveAccessibilityCounts,
@@ -111,7 +112,7 @@ export async function syncAndroidUsageEvents(): Promise<{
 
   const liveCounts = await NativeUsageModule.getLiveAccessibilityCounts().catch(() => emptyCounts);
   const granted = await NativeUsageModule.hasUsagePermission().catch(() => false);
-  const dayKey = new Date().toISOString().slice(0, 10);
+  const dayKey = toDateKey(new Date());
 
   if (!granted) {
     const events = buildSyncedUsageEvents(liveCounts, [], dayKey);

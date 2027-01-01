@@ -17,7 +17,9 @@ import { COLORS } from '../theme/colors';
 
 interface OnboardingGoalScreenProps {
   initialGoal?: UserGoalProfile;
+  isDailyReset?: boolean;
   onComplete: (goal: UserGoalProfile) => void;
+  onDismiss?: () => void;
   onRestoreVault: (
     directoryUri: string,
     events: ViewingEvent[],
@@ -27,12 +29,14 @@ interface OnboardingGoalScreenProps {
 
 export function OnboardingGoalScreen({
   initialGoal,
+  isDailyReset,
   onComplete,
+  onDismiss,
   onRestoreVault,
 }: OnboardingGoalScreenProps) {
-  const [careerGoal, setCareerGoal] = useState(initialGoal?.careerGoal || '');
-  const [primarySkill, setPrimarySkill] = useState(initialGoal?.primarySkill || '');
-  const [microHabit, setMicroHabit] = useState(initialGoal?.microHabit || '');
+  const [careerGoal, setCareerGoal] = useState(isDailyReset ? '' : initialGoal?.careerGoal || '');
+  const [primarySkill, setPrimarySkill] = useState(isDailyReset ? '' : initialGoal?.primarySkill || '');
+  const [microHabit, setMicroHabit] = useState(isDailyReset ? '' : initialGoal?.microHabit || '');
   const [alertThresholdMinutes, setAlertThresholdMinutes] = useState<number>(
     initialGoal?.alertThresholdMinutes || 30
   );
@@ -52,6 +56,7 @@ export function OnboardingGoalScreen({
       microHabit: microHabit.trim(),
       alertThresholdMinutes,
       onboardingCompleted: true,
+      lastPopupAt: Date.now(),
     });
   };
 
@@ -157,9 +162,19 @@ export function OnboardingGoalScreen({
 
         <TouchableOpacity style={styles.primaryBtn} onPress={handleSave} activeOpacity={0.85}>
           <Sparkles size={17} color="#000" />
-          <Text style={styles.primaryBtnText}>Save Goal & Start ScrollMeter</Text>
+          <Text style={styles.primaryBtnText}>
+            {isDailyReset ? 'Save Daily Goal & Continue' : 'Save Goal & Start ScrollMeter'}
+          </Text>
           <ArrowRight size={17} color="#000" />
         </TouchableOpacity>
+
+        {onDismiss && (
+          <TouchableOpacity style={styles.restoreBtn} onPress={onDismiss} activeOpacity={0.8}>
+            <Text style={[styles.restoreBtnText, { color: COLORS.textSecondary }]}>
+              Dismiss for 24 hours
+            </Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity style={styles.restoreBtn} onPress={handleRestore} activeOpacity={0.8}>
           <FolderSync size={16} color={COLORS.accent} />

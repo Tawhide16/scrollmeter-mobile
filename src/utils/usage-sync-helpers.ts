@@ -1,4 +1,5 @@
 import { Platform, ViewingEvent } from '../types/scrollmeter';
+import { toDateKey } from './analytics';
 import { createViewingEvent } from './event-normaliser';
 
 export interface NativeAppUsageStat {
@@ -29,7 +30,7 @@ export interface LiveAccessibilityCounts {
 export function buildSyncedUsageEvents(
   liveCounts: LiveAccessibilityCounts,
   stats: NativeAppUsageStat[],
-  dayKey: string = new Date().toISOString().slice(0, 10),
+  dayKey: string = toDateKey(new Date()),
   nowMs: number = Date.now()
 ): ViewingEvent[] {
   const events: ViewingEvent[] = [];
@@ -82,7 +83,7 @@ export function buildSyncedUsageEvents(
     const estimatedReels = Math.max(1, Math.round(item.totalForegroundSeconds / 28));
     const perEventSec = Math.max(5, Math.round(item.totalForegroundSeconds / estimatedReels));
 
-    for (let i = 0; i < Math.min(estimatedReels, 25); i++) {
+    for (let i = 0; i < Math.min(estimatedReels, 500); i++) {
       events.push(
         createViewingEvent({
           platform: item.platform,

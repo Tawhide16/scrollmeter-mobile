@@ -16,12 +16,16 @@ import {
   Target,
 } from 'lucide-react-native';
 import { ViewingEvent, UserSettings, Platform } from '../types/scrollmeter';
+import { GoalTask } from '../types/goals';
+import { computeDailyTaskMetrics } from '../utils/daily-db';
+import { formatTimeDisplay } from '../utils/goal-time';
 import {
   buildDailySummary,
   getWeeklyTrend,
   getTopCreators,
   calculateWellbeingStreaks,
   formatDuration,
+  toDateKey,
 } from '../utils/analytics';
 import { PlatformIcon, getPlatformLabel } from '../components/PlatformBadge';
 import { AchievementCard } from '../components/AchievementCard';
@@ -29,6 +33,7 @@ import { COLORS } from '../theme/colors';
 
 interface OverviewScreenProps {
   events: ViewingEvent[];
+  goalTasks: GoalTask[];
   settings: UserSettings;
   onNavigateTab: (tab: 'overview' | 'goals' | 'history' | 'simulator' | 'creators' | 'settings') => void;
   onSelectPlatformFilter: (platform: Platform) => void;
@@ -37,12 +42,15 @@ interface OverviewScreenProps {
 
 export function OverviewScreen({
   events,
+  goalTasks,
   settings,
   onNavigateTab,
   onSelectPlatformFilter,
   onToggleDailyReport,
 }: OverviewScreenProps) {
   const summary = buildDailySummary(events);
+  const todayStr = toDateKey(new Date());
+  const taskMetrics = computeDailyTaskMetrics(goalTasks, todayStr);
   const weeklyTrend = getWeeklyTrend(events);
   const topCreators = getTopCreators(events, 3);
   const streakSummary = calculateWellbeingStreaks(events);
@@ -92,6 +100,66 @@ export function OverviewScreen({
           <Text style={styles.trendText}>+{summary.trendVsLastWeekPercent}%</Text>
         </View>
       </View>
+
+      {/* Real-Time Today's Tasks Card */}
+      <TouchableOpacity
+        style={styles.goalCard}
+        activeOpacity={0.8}
+        onPress={() => onNavigateTab('goals')}
+      >
+        <View style={styles.goalHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Clock size={15} color={COLORS.accent} />
+            <Text style={styles.goalTitle}>Today's Tasks (Live)</Text>
+          </View>
+          <Text style={styles.goalEditLink}>Manage →</Text>
+        </View>
+        {taskMetrics.total === 0 ? (
+          <Text style={styles.goalBody}>
+            No tasks for today yet — tap here to add a task in Goals.
+          </Text>
+        ) : (
+          <View style={{ gap: 8, marginTop: 4 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <View style={{ alignItems: 'center', flex: 1 }}>
+                <Text style={{ color: COLORS.textPrimary, fontSize: 18, fontWeight: '800' }}>
+                  {taskMetrics.total}
+                </Text>
+                <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>Total</Text>
+              </View>
+              <View style={{ alignItems: 'center', flex: 1 }}>
+                <Text style={{ color: COLORS.accent, fontSize: 18, fontWeight: '800' }}>
+                  {taskMetrics.completed}
+                </Text>
+                <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>Completed</Text>
+              </View>
+              <View style={{ alignItems: 'center', flex: 1 }}>
+                <Text style={{ color: COLORS.amber, fontSize: 18, fontWeight: '800' }}>
+                  {taskMetrics.pending}
+                </Text>
+                <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>Pending</Text>
+              </View>
+              <View style={{ alignItems: 'center', flex: 1 }}>
+                <Text style={{ color: '#60a5fa', fontSize: 18, fontWeight: '800' }}>
+                  {taskMetrics.upcoming.length}
+                </Text>
+                <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>Upcoming</Text>
+              </View>
+            </View>
+            {taskMetrics.upcoming.length > 0 && (
+              <Text style={styles.goalBody} numberOfLines={1}>
+                Next:{' '}
+                <Text style={{ color: COLORS.accent, fontWeight: '700' }}>
+                  {taskMetrics.upcoming[0].title}
+                </Text>
+                {taskMetrics.upcoming[0].timeStr
+                  ? ` at ${formatTimeDisplay(taskMetrics.upcoming[0].timeStr)}`
+                  : ''}
+              </Text>
+            )}
+          </View>
+        )}
+      </TouchableOpacity>
 
       {/* Career & Goal Focus Card */}
       {settings.goalProfile?.onboardingCompleted && (
