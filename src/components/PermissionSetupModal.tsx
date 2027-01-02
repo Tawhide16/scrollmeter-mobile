@@ -98,6 +98,14 @@ export function PermissionSetupModal({ visible, onComplete }: PermissionSetupMod
   const [justGrantedKey, setJustGrantedKey] = useState<PermissionStepKey | null>(null);
   const [checking, setChecking] = useState(true);
   const prevStatusRef = useRef<Record<PermissionStepKey, boolean> | null>(null);
+  const advanceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearAdvanceTimeout = useCallback(() => {
+    if (advanceTimeoutRef.current) {
+      clearTimeout(advanceTimeoutRef.current);
+      advanceTimeoutRef.current = null;
+    }
+  }, []);
 
   const refreshAllPermissions = useCallback(async () => {
     if (Platform.OS !== 'android') {
@@ -127,7 +135,9 @@ export function PermissionSetupModal({ visible, onComplete }: PermissionSetupMod
     if (prev && currentStep && !prev[currentStep.key] && next[currentStep.key]) {
       setDeniedNotice(null);
       setJustGrantedKey(currentStep.key);
-      setTimeout(() => {
+      clearAdvanceTimeout();
+      advanceTimeoutRef.current = setTimeout(() => {
+        advanceTimeoutRef.current = null;
         setJustGrantedKey(null);
         const nextPending = PERMISSION_STEPS.findIndex(
           (s, idx) => idx > activeIndex && !next[s.key]
@@ -155,15 +165,20 @@ export function PermissionSetupModal({ visible, onComplete }: PermissionSetupMod
         setActiveIndex(firstMissing);
       }
     }
-  }, [activeIndex, onComplete]);
+  }, [activeIndex, clearAdvanceTimeout, onComplete]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      clearAdvanceTimeout();
+      return;
+    }
     prevStatusRef.current = null;
     setDeniedNotice(null);
     setJustGrantedKey(null);
+    setActiveIndex(0);
     refreshAllPermissions();
-  }, [visible]);
+    return () => clearAdvanceTimeout();
+  }, [visible, clearAdvanceTimeout]);
 
   useEffect(() => {
     if (!visible) return;

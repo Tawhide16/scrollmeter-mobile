@@ -6,6 +6,7 @@ import { buildSyncedUsageEvents } from './usage-sync-helpers';
 import {
   shouldShowDailyPopup,
   computeDailyTaskMetrics,
+  applyPendingTaskUpdatesList,
   TWENTY_FOUR_HOURS_MS,
 } from './daily-metrics';
 
@@ -171,4 +172,55 @@ test('computeDailyTaskMetrics computes real total, completed, pending, upcoming,
   assert.equal(metrics.pending, 2);
   assert.equal(metrics.upcoming.length, 1);
   assert.equal(metrics.upcoming[0].id, 'c');
+});
+
+test('applyPendingTaskUpdatesList handles done and snoozeUntilMs updates properly', () => {
+  const now = new Date(2026, 11, 27, 10, 0, 0).getTime();
+  const snoozeMs = new Date(2026, 11, 27, 10, 5, 0).getTime();
+  const tasks: GoalTask[] = [
+    {
+      id: 't1',
+      title: 'Important call 1',
+      dateStr: '2026-12-27',
+      timeStr: '10:00',
+      priority: 'important',
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 't2',
+      title: 'Important call 2',
+      dateStr: '2026-12-27',
+      timeStr: '10:00',
+      priority: 'important',
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const unchanged = applyPendingTaskUpdatesList(tasks, [], now);
+  assert.equal(unchanged.changed, false);
+  assert.deepEqual(unchanged.completedTaskIds, []);
+
+  // Missing snoozeUntilMs must not corrupt task time
+  const missingSnooze = applyPendingTaskUpdatesList(tasks, [{ taskId: 't1', action: 'snooze' }], now);
+  assert.equal(missingSnooze.changed, false);
+  assert.equal(missingSnooze.nextTasks[0].timeStr, '10:00');
+
+  const applied = applyPendingTaskUpdatesList(
+    tasks,
+    [
+      { taskId: 't1', action: 'snooze', snoozeUntilMs: snoozeMs },
+      { taskId: 't2', action: 'done' },
+    ],
+    now + 1000
+  );
+  assert.equal(applied.changed, true);
+  assert.equal(applied.nextTasks[0].dateStr, '2026-12-27');
+  assert.equal(applied.nextTasks[0].timeStr, '10:05');
+  assert.equal(applied.nextTasks[0].completed, false);
+  assert.equal(applied.nextTasks[1].completed, true);
+  assert.deepEqual(applied.completedTaskIds, ['t2']);
 });

@@ -134,7 +134,7 @@ export function SettingsScreen({
         return;
       }
       const outFile = new File(Paths.cache, filename);
-      outFile.write(content);
+      await outFile.write(content);
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(outFile.uri, { mimeType });
       } else {

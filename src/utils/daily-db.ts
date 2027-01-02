@@ -73,7 +73,7 @@ export async function saveLastDailyPopupTimestamp(tsMs: number): Promise<void> {
     const dir = ensureDailyDbDir();
     if (dir) {
       const metaFile = new File(dir, 'popup_meta.json');
-      metaFile.write(JSON.stringify({ lastPopupAt: tsMs }));
+      await metaFile.write(JSON.stringify({ lastPopupAt: tsMs }));
     }
   } catch (err) {
     console.warn('Failed to save daily popup timestamp:', err);
@@ -102,7 +102,7 @@ export async function saveDailyEntryForDate(entry: DailyEntryRecord): Promise<vo
     const dir = ensureDailyDbDir();
     if (dir) {
       const dayFile = new File(dir, `${entry.dateStr}_entry.json`);
-      dayFile.write(JSON.stringify(entry));
+      await dayFile.write(JSON.stringify(entry));
     }
   } catch (err) {
     console.warn('Failed to save daily entry:', err);
@@ -122,9 +122,21 @@ export async function syncTasksToDatePartitionedDb(tasks: GoalTask[]): Promise<v
       if (!byDate[t.dateStr]) byDate[t.dateStr] = [];
       byDate[t.dateStr].push(t);
     }
+    const activeFiles = new Set<string>();
     for (const [dateStr, dayTasks] of Object.entries(byDate)) {
-      const dayFile = new File(dir, `${dateStr}_tasks.json`);
-      dayFile.write(JSON.stringify(dayTasks));
+      const filename = `${dateStr}_tasks.json`;
+      activeFiles.add(filename);
+      const dayFile = new File(dir, filename);
+      await dayFile.write(JSON.stringify(dayTasks));
+    }
+    // Remove stale per-date task snapshot files after all tasks for a date are deleted
+    for (const item of dir.list()) {
+      if (item instanceof File) {
+        const filename = item.uri.split('/').pop() || '';
+        if (filename.endsWith('_tasks.json') && !activeFiles.has(filename)) {
+          item.delete();
+        }
+      }
     }
   } catch (err) {
     console.warn('Failed to mirror date-partitioned tasks:', err);

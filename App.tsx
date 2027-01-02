@@ -38,6 +38,7 @@ import {
   saveLastDailyPopupTimestamp,
   saveDailyEntryForDate,
 } from './src/utils/daily-db';
+import { applyPendingTaskUpdatesList } from './src/utils/daily-metrics';
 import { PermissionSetupModal } from './src/components/PermissionSetupModal';
 import { DEFAULT_USER_SETTINGS } from './src/utils/mock-data';
 import { createViewingEvent, isDuplicateEvent } from './src/utils/event-normaliser';
@@ -76,33 +77,23 @@ export default function App() {
     const updates = await consumePendingNativeTaskUpdates();
     if (!updates.length) return currentTasks;
 
-    let changed = false;
-    const next = currentTasks.map((task) => {
-      const upd = updates.find((u) => u.taskId === task.id);
-      if (!upd) return task;
-      if (upd.action === 'done') {
-        changed = true;
-        cancelGoalTaskAlarm(task.id).catch(() => {});
-        return { ...task, completed: true, updatedAt: Date.now() };
-      }
-      if (upd.action === 'snooze' && upd.snoozeUntilMs) {
-        changed = true;
-        const d = new Date(upd.snoozeUntilMs);
-        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-          d.getDate()
-        ).padStart(2, '0')}`;
-        const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(
-          d.getMinutes()
-        ).padStart(2, '0')}`;
-        return { ...task, dateStr, timeStr, updatedAt: Date.now() };
-      }
-      return task;
-    });
+    const { nextTasks, changed, completedTaskIds } = applyPendingTaskUpdatesList(
+      currentTasks,
+      updates
+    );
+    for (const id of completedTaskIds) {
+      cancelGoalTaskAlarm(id).catch(() => {});
+    }
 
     if (changed) {
-      await saveGoalTasks(next);
+      await saveGoalTasks(nextTasks);
     }
-    return next;
+    return nextTasks;
+  };
+
+  const handleGoalTasksChange = async (nextTasks: GoalTask[]) => {
+    setGoalTasks(nextTasks);
+    await saveGoalTasks(nextTasks);
   };
 
   useEffect(() => {
@@ -474,7 +465,7 @@ export default function App() {
           )}
 
           {activeTab === 'goals' && (
-            <GoalsScreen externalTasks={goalTasks} onTasksChange={setGoalTasks} />
+            <GoalsScreen externalTasks={goalTasks} onTasksChange={handleGoalTasksChange} />
           )}
 
           {activeTab === 'creators' && <CreatorsScreen events={events} />}

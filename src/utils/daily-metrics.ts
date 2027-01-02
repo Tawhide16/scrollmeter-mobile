@@ -49,3 +49,51 @@ export function computeDailyTaskMetrics(
     upcoming,
   };
 }
+
+export interface PendingTaskUpdateInput {
+  taskId: string;
+  action: 'done' | 'snooze' | string;
+  snoozeUntilMs?: number;
+}
+
+/**
+ * Pure helper that applies pending native Goal Call actions (done / snooze)
+ * onto the current GoalTask list. Returns whether any task changed plus the
+ * IDs of tasks marked done so their native alarms can be cancelled.
+ */
+export function applyPendingTaskUpdatesList(
+  currentTasks: GoalTask[],
+  updates: PendingTaskUpdateInput[],
+  nowMs: number = Date.now()
+): { nextTasks: GoalTask[]; changed: boolean; completedTaskIds: string[] } {
+  if (!updates.length) {
+    return { nextTasks: currentTasks, changed: false, completedTaskIds: [] };
+  }
+
+  let changed = false;
+  const completedTaskIds: string[] = [];
+
+  const nextTasks = currentTasks.map((task) => {
+    const upd = updates.find((u) => u.taskId === task.id);
+    if (!upd) return task;
+    if (upd.action === 'done') {
+      changed = true;
+      completedTaskIds.push(task.id);
+      return { ...task, completed: true, updatedAt: nowMs };
+    }
+    if (upd.action === 'snooze' && upd.snoozeUntilMs && upd.snoozeUntilMs > 0) {
+      changed = true;
+      const d = new Date(upd.snoozeUntilMs);
+      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`;
+      const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(
+        d.getMinutes()
+      ).padStart(2, '0')}`;
+      return { ...task, dateStr, timeStr, updatedAt: nowMs };
+    }
+    return task;
+  });
+
+  return { nextTasks, changed, completedTaskIds };
+}

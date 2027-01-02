@@ -301,14 +301,17 @@ class GoalCallForegroundService : Service() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    val cutIntent = Intent(this, GoalCallActionReceiver::class.java).apply {
-      action = "ACTION_GOAL_CUT"
+    val snoozeIntent = Intent(this, GoalCallActionReceiver::class.java).apply {
+      action = "ACTION_GOAL_SNOOZE"
       putExtra("taskId", call.taskId)
+      putExtra("title", call.title)
+      putExtra("note", call.note)
+      putExtra("voiceUri", call.voiceUri)
     }
-    val cutPending = PendingIntent.getBroadcast(
+    val snoozePending = PendingIntent.getBroadcast(
       this,
-      (call.taskId + "_cut").hashCode(),
-      cutIntent,
+      (call.taskId + "_snooze").hashCode(),
+      snoozeIntent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
@@ -322,13 +325,13 @@ class GoalCallForegroundService : Service() {
     val notification = builder
       .setSmallIcon(android.R.drawable.sym_call_incoming)
       .setContentTitle("Incoming Goal Call: \${call.title}")
-      .setContentText(if (call.note.isNotEmpty()) call.note else "Tap Receive to hear your reminder")
+      .setContentText(if (call.note.isNotEmpty()) call.note else "Tap Accept to hear your reminder")
       .setCategory(Notification.CATEGORY_CALL)
       .setOngoing(true)
       .setAutoCancel(false)
       .setFullScreenIntent(fullScreenPending, true)
       .setContentIntent(fullScreenPending)
-      .addAction(Notification.Action.Builder(null, "Snooze", cutPending).build())
+      .addAction(Notification.Action.Builder(null, "Snooze", snoozePending).build())
       .addAction(Notification.Action.Builder(null, "Accept", receivePending).build())
       .build()
 
@@ -543,7 +546,16 @@ class GoalCallActivity : Activity() {
       handleAccept()
     } else {
       statusView?.text = "Incoming Reminder Call..."
-      acceptBtn?.visibility = View.VISIBLE
+      acceptBtn?.apply {
+        visibility = View.VISIBLE
+        text = "Accept"
+        setTextColor(Color.BLACK)
+        background = GradientDrawable().apply {
+          setColor(Color.parseColor("#72f534"))
+          cornerRadius = 99f
+        }
+        setOnClickListener { handleAccept() }
+      }
       snoozeBtn?.visibility = View.VISIBLE
       doneBtn?.visibility = View.VISIBLE
       if (!GoalCallAudioPlayer.isRinging && !GoalCallAudioPlayer.isPlayingVoice) {
@@ -770,18 +782,8 @@ class GoalCallActivity : Activity() {
     }
   }
 
-  private fun recordPendingTaskUpdate(actionType: String, snoozeTriggerMs: Long = 0L) {
-    if (taskId.isEmpty() || taskId.startsWith("test_call_")) return
-    try {
-      val prefs = getSharedPreferences("scrollmeter_pending_task_updates", Context.MODE_PRIVATE)
-      val obj = org.json.JSONObject().apply {
-        put("taskId", taskId)
-        put("action", actionType)
-        put("snoozeTriggerMs", snoozeTriggerMs)
-        put("updatedAt", System.currentTimeMillis())
-      }
-      prefs.edit().putString(taskId, obj.toString()).apply()
-    } catch (_: Exception) {}
+  private fun recordPendingTaskUpdate(actionType: String, snoozeUntilMs: Long = 0L) {
+    GoalAlarmScheduler.recordPendingTaskUpdate(this, taskId, actionType, snoozeUntilMs)
   }
 
   private fun handleAccept() {
@@ -792,7 +794,16 @@ class GoalCallActivity : Activity() {
     startService(ansIntent)
 
     statusView?.text = "Playing Voice Reminder..."
-    acceptBtn?.visibility = View.GONE
+    acceptBtn?.apply {
+      visibility = View.VISIBLE
+      text = "End Call"
+      setTextColor(Color.WHITE)
+      background = GradientDrawable().apply {
+        setColor(Color.parseColor("#dc2626"))
+        cornerRadius = 99f
+      }
+      setOnClickListener { handleEndCall() }
+    }
 
     val spokenText = if (taskNote.isNotEmpty()) "$taskTitle. $taskNote" else taskTitle
     GoalCallAudioPlayer.playVoiceOrDefault(this, voiceUri, spokenText) {
@@ -802,26 +813,20 @@ class GoalCallActivity : Activity() {
     }
   }
 
+  private fun handleEndCall() {
+    dismissNotification()
+    val endIntent = Intent(this, GoalCallForegroundService::class.java).apply {
+      action = GoalCallForegroundService.ACTION_END_CALL
+    }
+    startService(endIntent)
+    GoalCallAudioPlayer.stopAll()
+    finishAndRemoveTask()
+  }
+
   private fun handleSnooze() {
     dismissNotification()
-    val snoozeMs = System.currentTimeMillis() + 5 * 60 * 1000L
-    val cal = java.util.Calendar.getInstance().apply { timeInMillis = snoozeMs }
-    val dStr = String.format(
-      java.util.Locale.US,
-      "%04d-%02d-%02d",
-      cal.get(java.util.Calendar.YEAR),
-      cal.get(java.util.Calendar.MONTH) + 1,
-      cal.get(java.util.Calendar.DAY_OF_MONTH)
-    )
-    val tStr = String.format(
-      java.util.Locale.US,
-      "%02d:%02d",
-      cal.get(java.util.Calendar.HOUR_OF_DAY),
-      cal.get(java.util.Calendar.MINUTE)
-    )
     if (taskId.isNotEmpty()) {
-      GoalAlarmScheduler.schedule(this, taskId, taskTitle, taskNote, "important", dStr, tStr, snoozeMs, voiceUri)
-      recordPendingTaskUpdate("snooze", snoozeMs)
+      GoalAlarmScheduler.snoozeFiveMinutes(this, taskId, taskTitle, taskNote, voiceUri)
     }
     val endIntent = Intent(this, GoalCallForegroundService::class.java).apply {
       action = GoalCallForegroundService.ACTION_END_CALL
@@ -910,6 +915,8 @@ object GoalAlarmScheduler {
       putExtra("title", title)
       putExtra("note", note)
       putExtra("priority", priority)
+      putExtra("dateStr", dateStr)
+      putExtra("timeStr", timeStr)
       putExtra("voiceUri", voiceUri)
     }
 
@@ -927,6 +934,8 @@ object GoalAlarmScheduler {
           putExtra("taskId", taskId)
           putExtra("title", title)
           putExtra("note", note)
+          putExtra("dateStr", dateStr)
+          putExtra("timeStr", timeStr)
           putExtra("voiceUri", voiceUri)
         }
         val showPending = PendingIntent.getActivity(
@@ -948,6 +957,56 @@ object GoalAlarmScheduler {
     } catch (_: Exception) {
       false
     }
+  }
+
+  fun recordPendingTaskUpdate(
+    context: Context,
+    taskId: String,
+    actionType: String,
+    snoozeUntilMs: Long = 0L
+  ) {
+    if (taskId.isEmpty() || taskId.startsWith("test_call_")) return
+    try {
+      val prefs = context.getSharedPreferences("scrollmeter_pending_task_updates", Context.MODE_PRIVATE)
+      val obj = JSONObject().apply {
+        put("taskId", taskId)
+        put("action", actionType)
+        if (snoozeUntilMs > 0L) {
+          put("snoozeUntilMs", snoozeUntilMs)
+        }
+        put("updatedAt", System.currentTimeMillis())
+      }
+      prefs.edit().putString(taskId, obj.toString()).apply()
+    } catch (_: Exception) {}
+  }
+
+  fun snoozeFiveMinutes(
+    context: Context,
+    taskId: String,
+    title: String,
+    note: String,
+    voiceUri: String
+  ): Long {
+    val snoozeMs = System.currentTimeMillis() + 5 * 60 * 1000L
+    val cal = Calendar.getInstance().apply { timeInMillis = snoozeMs }
+    val dStr = String.format(
+      java.util.Locale.US,
+      "%04d-%02d-%02d",
+      cal.get(Calendar.YEAR),
+      cal.get(Calendar.MONTH) + 1,
+      cal.get(Calendar.DAY_OF_MONTH)
+    )
+    val tStr = String.format(
+      java.util.Locale.US,
+      "%02d:%02d",
+      cal.get(Calendar.HOUR_OF_DAY),
+      cal.get(Calendar.MINUTE)
+    )
+    if (taskId.isNotEmpty()) {
+      schedule(context, taskId, title, note, "important", dStr, tStr, snoozeMs, voiceUri)
+      recordPendingTaskUpdate(context, taskId, "snooze", snoozeMs)
+    }
+    return snoozeMs
   }
 
   fun cancel(context: Context, taskId: String) {
@@ -1178,6 +1237,25 @@ class GoalCallActionReceiver : BroadcastReceiver() {
     nm.cancel(GoalCallForegroundService.CALL_NOTIFICATION_ID)
     if (taskId.isNotEmpty()) {
       nm.cancel(taskId.hashCode())
+    }
+
+    if (intent.action == "ACTION_GOAL_SNOOZE") {
+      val title = intent.getStringExtra("title") ?: "Important Goal"
+      val note = intent.getStringExtra("note") ?: ""
+      val voiceUri = intent.getStringExtra("voiceUri") ?: ""
+      if (taskId.isNotEmpty()) {
+        GoalAlarmScheduler.snoozeFiveMinutes(context, taskId, title, note, voiceUri)
+      }
+      val endIntent = Intent(context, GoalCallForegroundService::class.java).apply {
+        action = GoalCallForegroundService.ACTION_END_CALL
+      }
+      context.startService(endIntent)
+      GoalCallAudioPlayer.stopAll()
+      val closeIntent = Intent(GoalCallForegroundService.ACTION_FINISH_CALL_SCREEN).apply {
+        setPackage(context.packageName)
+      }
+      context.sendBroadcast(closeIntent)
+      return
     }
 
     if (intent.action == "ACTION_GOAL_CUT") {

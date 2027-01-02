@@ -29,7 +29,9 @@
       "./plugins/withAndroidUsageTracker",
       "./plugins/withGoalCallReminders",
       "expo-audio",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-asset",
+      "expo-sharing"
     ],
     "extra": {
       "eas": {
