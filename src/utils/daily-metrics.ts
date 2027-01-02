@@ -97,3 +97,22 @@ export function applyPendingTaskUpdatesList(
 
   return { nextTasks, changed, completedTaskIds };
 }
+
+/**
+ * Merges multiple per-date GoalTask snapshot arrays into a single deduplicated list,
+ * keeping the copy with the latest updatedAt timestamp for each task ID.
+ */
+export function mergeDailyTaskSnapshots(snapshots: GoalTask[][]): GoalTask[] {
+  const byId = new Map<string, GoalTask>();
+  for (const list of snapshots) {
+    if (!Array.isArray(list)) continue;
+    for (const task of list) {
+      if (!task || typeof task.id !== 'string' || !task.id) continue;
+      const existing = byId.get(task.id);
+      if (!existing || (task.updatedAt || 0) >= (existing.updatedAt || 0)) {
+        byId.set(task.id, task);
+      }
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}

@@ -6,6 +6,7 @@ import {
   TWENTY_FOUR_HOURS_MS,
   shouldShowDailyPopup,
   computeDailyTaskMetrics,
+  mergeDailyTaskSnapshots,
 } from './daily-metrics';
 
 export { TWENTY_FOUR_HOURS_MS, shouldShowDailyPopup, computeDailyTaskMetrics };
@@ -140,5 +141,36 @@ export async function syncTasksToDatePartitionedDb(tasks: GoalTask[]): Promise<v
     }
   } catch (err) {
     console.warn('Failed to mirror date-partitioned tasks:', err);
+  }
+}
+
+/**
+ * Fallback reader that reconstructs all saved GoalTasks from date-partitioned
+ * JSON snapshots under Paths.document/daily_db/ when AsyncStorage is missing/corrupt.
+ */
+export async function loadTasksFromDatePartitionedDb(): Promise<GoalTask[]> {
+  try {
+    const dir = getDailyDbDir();
+    if (!dir || !dir.exists) return [];
+    const snapshots: GoalTask[][] = [];
+    for (const item of dir.list()) {
+      if (item instanceof File) {
+        const filename = item.uri.split('/').pop() || '';
+        if (!filename.endsWith('_tasks.json')) continue;
+        try {
+          const raw = await item.text();
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            snapshots.push(parsed as GoalTask[]);
+          }
+        } catch {
+          // Skip corrupted single-day snapshot so other days still recover
+        }
+      }
+    }
+    return mergeDailyTaskSnapshots(snapshots);
+  } catch (err) {
+    console.warn('Failed to read date-partitioned tasks fallback:', err);
+    return [];
   }
 }

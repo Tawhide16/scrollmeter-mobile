@@ -307,6 +307,7 @@ class GoalCallForegroundService : Service() {
       putExtra("title", call.title)
       putExtra("note", call.note)
       putExtra("voiceUri", call.voiceUri)
+      putExtra("dueTasksJson", call.dueTasksJson)
     }
     val snoozePending = PendingIntent.getBroadcast(
       this,
@@ -826,7 +827,14 @@ class GoalCallActivity : Activity() {
   private fun handleSnooze() {
     dismissNotification()
     if (taskId.isNotEmpty()) {
-      GoalAlarmScheduler.snoozeFiveMinutes(this, taskId, taskTitle, taskNote, voiceUri)
+      GoalAlarmScheduler.snoozeDueTasksFiveMinutes(
+        this,
+        taskId,
+        taskTitle,
+        taskNote,
+        voiceUri,
+        dueTasksJson
+      )
     }
     val endIntent = Intent(this, GoalCallForegroundService::class.java).apply {
       action = GoalCallForegroundService.ACTION_END_CALL
@@ -839,8 +847,7 @@ class GoalCallActivity : Activity() {
   private fun handleMarkAsDone() {
     dismissNotification()
     if (taskId.isNotEmpty()) {
-      GoalAlarmScheduler.cancel(this, taskId)
-      recordPendingTaskUpdate("done")
+      GoalAlarmScheduler.markDueTasksDone(this, taskId, dueTasksJson)
     }
     val endIntent = Intent(this, GoalCallForegroundService::class.java).apply {
       action = GoalCallForegroundService.ACTION_END_CALL
@@ -1009,6 +1016,79 @@ object GoalAlarmScheduler {
     return snoozeMs
   }
 
+  fun snoozeDueTasksFiveMinutes(
+    context: Context,
+    primaryTaskId: String,
+    primaryTitle: String,
+    primaryNote: String,
+    primaryVoiceUri: String,
+    dueTasksJson: String?
+  ): Long {
+    val snoozeMs = System.currentTimeMillis() + 5 * 60 * 1000L
+    val cal = Calendar.getInstance().apply { timeInMillis = snoozeMs }
+    val dStr = String.format(
+      java.util.Locale.US,
+      "%04d-%02d-%02d",
+      cal.get(Calendar.YEAR),
+      cal.get(Calendar.MONTH) + 1,
+      cal.get(Calendar.DAY_OF_MONTH)
+    )
+    val tStr = String.format(
+      java.util.Locale.US,
+      "%02d:%02d",
+      cal.get(Calendar.HOUR_OF_DAY),
+      cal.get(Calendar.MINUTE)
+    )
+
+    val handled = mutableSetOf<String>()
+    if (!dueTasksJson.isNullOrEmpty()) {
+      try {
+        val arr = org.json.JSONArray(dueTasksJson)
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optString("id", "")
+          if (id.isEmpty() || !handled.add(id)) continue
+          val t = obj.optString("title", primaryTitle)
+          val n = obj.optString("note", "")
+          val v = obj.optString("voiceUri", if (id == primaryTaskId) primaryVoiceUri else "")
+          schedule(context, id, t, n, "important", dStr, tStr, snoozeMs, v)
+          recordPendingTaskUpdate(context, id, "snooze", snoozeMs)
+        }
+      } catch (_: Exception) {}
+    }
+
+    if (primaryTaskId.isNotEmpty() && handled.add(primaryTaskId)) {
+      schedule(context, primaryTaskId, primaryTitle, primaryNote, "important", dStr, tStr, snoozeMs, primaryVoiceUri)
+      recordPendingTaskUpdate(context, primaryTaskId, "snooze", snoozeMs)
+    }
+    return snoozeMs
+  }
+
+  fun markDueTasksDone(
+    context: Context,
+    primaryTaskId: String,
+    dueTasksJson: String?
+  ) {
+    val handled = mutableSetOf<String>()
+    if (!dueTasksJson.isNullOrEmpty()) {
+      try {
+        val arr = org.json.JSONArray(dueTasksJson)
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optString("id", "")
+          if (id.isEmpty() || !handled.add(id)) continue
+          cancel(context, id)
+          recordPendingTaskUpdate(context, id, "done")
+        }
+      } catch (_: Exception) {}
+    }
+
+    if (primaryTaskId.isNotEmpty() && handled.add(primaryTaskId)) {
+      cancel(context, primaryTaskId)
+      recordPendingTaskUpdate(context, primaryTaskId, "done")
+    }
+  }
+
   fun cancel(context: Context, taskId: String) {
     removeAlarmRecord(context, taskId)
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -1145,6 +1225,7 @@ class GoalAlarmReceiver : BroadcastReceiver() {
       put("note", note)
       put("dateStr", dateStr)
       put("timeStr", timeStr)
+      put("voiceUri", voiceUri)
     }
     dueArray.put(primaryObj)
     seenIds.add(taskId)
@@ -1173,6 +1254,7 @@ class GoalAlarmReceiver : BroadcastReceiver() {
               put("note", obj.optString("note", ""))
               put("dateStr", otherDate)
               put("timeStr", otherTime)
+              put("voiceUri", obj.optString("voiceUri", ""))
             })
           }
         } catch (_: Exception) {}
@@ -1243,8 +1325,16 @@ class GoalCallActionReceiver : BroadcastReceiver() {
       val title = intent.getStringExtra("title") ?: "Important Goal"
       val note = intent.getStringExtra("note") ?: ""
       val voiceUri = intent.getStringExtra("voiceUri") ?: ""
+      val dueTasksJson = intent.getStringExtra("dueTasksJson")
       if (taskId.isNotEmpty()) {
-        GoalAlarmScheduler.snoozeFiveMinutes(context, taskId, title, note, voiceUri)
+        GoalAlarmScheduler.snoozeDueTasksFiveMinutes(
+          context,
+          taskId,
+          title,
+          note,
+          voiceUri,
+          dueTasksJson
+        )
       }
       val endIntent = Intent(context, GoalCallForegroundService::class.java).apply {
         action = GoalCallForegroundService.ACTION_END_CALL

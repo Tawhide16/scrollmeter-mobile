@@ -2,7 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { GoalTask } from '../types/goals';
-import { syncTasksToDatePartitionedDb } from './daily-db';
+import {
+  syncTasksToDatePartitionedDb,
+  loadTasksFromDatePartitionedDb,
+} from './daily-db';
 
 export { computeGoalTriggerTime, formatTimeDisplay } from './goal-time';
 
@@ -25,13 +28,24 @@ export function ensurePrivateVoicesDir(): Directory | null {
 export async function loadGoalTasks(): Promise<GoalTask[]> {
   try {
     const raw = await AsyncStorage.getItem(GOALS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
   } catch (err) {
-    console.warn('Failed to load goal tasks:', err);
-    return [];
+    console.warn('Failed to load goal tasks from AsyncStorage:', err);
   }
+
+  // Fallback recovery from mirrored date-partitioned daily_db snapshots
+  const recovered = await loadTasksFromDatePartitionedDb();
+  if (recovered.length > 0) {
+    try {
+      await AsyncStorage.setItem(GOALS_STORAGE_KEY, JSON.stringify(recovered));
+    } catch {
+      // ignore re-hydration errors
+    }
+  }
+  return recovered;
 }
 
 export async function saveGoalTasks(tasks: GoalTask[]): Promise<void> {

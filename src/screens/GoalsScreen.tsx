@@ -338,16 +338,29 @@ export function GoalsScreen({ externalTasks, onTasksChange }: GoalsScreenProps =
   };
 
   const handleDeleteTask = (task: GoalTask) => {
+    const performDelete = async () => {
+      await cancelGoalTaskAlarm(task.id);
+      await deletePrivateVoiceFile(task.voiceUri);
+      await persistTasks(tasks.filter((t) => t.id !== task.id));
+    };
+
+    if (Platform.OS === 'web') {
+      const confirmed =
+        typeof window !== 'undefined' && typeof window.confirm === 'function'
+          ? window.confirm(`Delete "${task.title}"?`)
+          : true;
+      if (confirmed) {
+        performDelete();
+      }
+      return;
+    }
+
     Alert.alert('Delete Task?', `Delete "${task.title}"?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: async () => {
-          await cancelGoalTaskAlarm(task.id);
-          await deletePrivateVoiceFile(task.voiceUri);
-          await persistTasks(tasks.filter((t) => t.id !== task.id));
-        },
+        onPress: performDelete,
       },
     ]);
   };
@@ -595,32 +608,52 @@ export function GoalsScreen({ externalTasks, onTasksChange }: GoalsScreenProps =
                 })}
               </View>
 
-              {/* Native Date & Time Pickers */}
+              {/* Date & Time Pickers (native pickers on iOS/Android, editable inputs on web) */}
               <View style={styles.twoCol}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.label}>Date</Text>
-                  <TouchableOpacity
-                    style={styles.pickerBtn}
-                    onPress={() => setShowDatePicker(true)}
-                  >
-                    <Calendar size={14} color={COLORS.accent} />
-                    <Text style={styles.pickerText}>{dateInput}</Text>
-                  </TouchableOpacity>
+                  {Platform.OS === 'web' ? (
+                    <TextInput
+                      style={[styles.pickerBtn, styles.pickerText]}
+                      value={dateInput}
+                      onChangeText={setDateInput}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor={COLORS.textDim}
+                    />
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.pickerBtn}
+                      onPress={() => setShowDatePicker(true)}
+                    >
+                      <Calendar size={14} color={COLORS.accent} />
+                      <Text style={styles.pickerText}>{dateInput}</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 <View style={{ flex: 1 }}>
                   <Text style={styles.label}>
                     Time {priority === 'important' ? '*' : '(Optional)'}
                   </Text>
-                  <TouchableOpacity
-                    style={styles.pickerBtn}
-                    onPress={() => setShowTimePicker(true)}
-                  >
-                    <Clock size={14} color={COLORS.accent} />
-                    <Text style={styles.pickerText}>
-                      {timeInput ? formatTimeDisplay(timeInput) : 'Select time'}
-                    </Text>
-                  </TouchableOpacity>
+                  {Platform.OS === 'web' ? (
+                    <TextInput
+                      style={[styles.pickerBtn, styles.pickerText]}
+                      value={timeInput}
+                      onChangeText={setTimeInput}
+                      placeholder="HH:mm (e.g. 14:30)"
+                      placeholderTextColor={COLORS.textDim}
+                    />
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.pickerBtn}
+                      onPress={() => setShowTimePicker(true)}
+                    >
+                      <Clock size={14} color={COLORS.accent} />
+                      <Text style={styles.pickerText}>
+                        {timeInput ? formatTimeDisplay(timeInput) : 'Select time'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
 

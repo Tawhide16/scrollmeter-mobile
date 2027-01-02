@@ -7,6 +7,7 @@ import {
   shouldShowDailyPopup,
   computeDailyTaskMetrics,
   applyPendingTaskUpdatesList,
+  mergeDailyTaskSnapshots,
   TWENTY_FOUR_HOURS_MS,
 } from './daily-metrics';
 
@@ -223,4 +224,48 @@ test('applyPendingTaskUpdatesList handles done and snoozeUntilMs updates properl
   assert.equal(applied.nextTasks[0].completed, false);
   assert.equal(applied.nextTasks[1].completed, true);
   assert.deepEqual(applied.completedTaskIds, ['t2']);
+});
+
+test('mergeDailyTaskSnapshots deduplicates tasks keeping the latest updatedAt copy', () => {
+  const merged = mergeDailyTaskSnapshots([
+    [
+      {
+        id: 't1',
+        title: 'Old copy',
+        dateStr: '2026-12-27',
+        timeStr: '09:00',
+        priority: 'important',
+        completed: false,
+        createdAt: 100,
+        updatedAt: 100,
+      },
+      {
+        id: 't2',
+        title: 'Yesterday task',
+        dateStr: '2026-12-26',
+        priority: 'low',
+        completed: true,
+        createdAt: 200,
+        updatedAt: 200,
+      },
+    ],
+    [
+      {
+        id: 't1',
+        title: 'Updated copy',
+        dateStr: '2026-12-27',
+        timeStr: '09:05',
+        priority: 'important',
+        completed: true,
+        createdAt: 100,
+        updatedAt: 500,
+      },
+    ],
+  ]);
+
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].id, 't1');
+  assert.equal(merged[0].title, 'Updated copy');
+  assert.equal(merged[0].completed, true);
+  assert.equal(merged[1].id, 't2');
 });
