@@ -19,19 +19,21 @@ import * as DocumentPicker from 'expo-document-picker';
 import {
   ShieldCheck,
   Moon,
+  PauseCircle,
+  Bell,
   Download,
   Upload,
   Trash2,
   RefreshCw,
   FileText,
   BellRing,
-  Smartphone,
   Target,
   FolderSync,
   ArrowDownCircle,
-  Layers,
+  ArrowRight,
+  Check,
 } from 'lucide-react-native';
-import { ViewingEvent, UserSettings, Platform, UserGoalProfile } from '../types/scrollmeter';
+import { ViewingEvent, UserSettings, Platform } from '../types/scrollmeter';
 import {
   eventsToCsv,
   exportEventsAsJson,
@@ -61,7 +63,7 @@ import {
   applyOtaUpdate,
 } from '../utils/app-updater';
 import { PlatformIcon, getPlatformLabel } from '../components/PlatformBadge';
-import { COLORS } from '../theme/colors';
+import { CARD_SHADOW, COLORS } from '../theme/colors';
 
 interface SettingsScreenProps {
   events: ViewingEvent[];
@@ -168,78 +170,142 @@ export function SettingsScreen({
     }
   };
 
+  const handleSyncLiveStats = async () => {
+    const res = await syncAndroidUsageEvents();
+    if (!res.available) {
+      Alert.alert(
+        'APK Build Required',
+        'Real Android tracking works in the built APK. Grant Top Overlay, Accessibility, and Usage Access.'
+      );
+      return;
+    }
+    if (res.events.length > 0) {
+      if (onSyncLiveEvents) {
+        onSyncLiveEvents(res.events);
+      } else {
+        onImportEvents(res.events);
+      }
+    }
+    if (!res.granted) {
+      Alert.alert(
+        'Usage Access Required',
+        res.events.length > 0
+          ? `Synced ${res.events.length} live reel events, but please grant Usage Access for full app-time fallback.`
+          : 'Please grant Usage Access to ScrollMeter in Android Settings.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Open Settings', onPress: openAndroidUsageSettings },
+        ]
+      );
+      return;
+    }
+    if (res.events.length > 0) {
+      notify(`Synced ${res.events.length} Android reel/usage events!`);
+    } else {
+      notify('No new short-form app usage recorded today.');
+    }
+  };
+
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
+      {/* Header */}
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.screenTitle}>Settings</Text>
+          <Text style={styles.screenSub}>Privacy & guardrails</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.circleIconBtn}
+          onPress={handleSyncLiveStats}
+          activeOpacity={0.82}
+          accessibilityLabel="Sync live stats"
+        >
+          <RefreshCw size={17} color={COLORS.ink} />
+        </TouchableOpacity>
+      </View>
+
       {feedback && (
         <View style={styles.banner}>
-          <ShieldCheck size={15} color={COLORS.accent} />
+          <ShieldCheck size={15} color={COLORS.accentDark} />
           <Text style={styles.bannerText}>{feedback}</Text>
         </View>
       )}
 
-      {/* Privacy Status */}
+      {/* Privacy Hero Banner (Lime) */}
       <View style={styles.privacyCard}>
-        <ShieldCheck size={20} color={COLORS.accent} />
+        <View style={styles.privacyIconCircle}>
+          <ShieldCheck size={22} color={COLORS.ink} strokeWidth={2.2} />
+        </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.privacyTitle}>100% Local-First Mobile Storage</Text>
+          <Text style={styles.privacyTitle}>100% Local-First Storage</Text>
           <Text style={styles.privacySub}>
-            Zero cloud sync. All {events.length} viewing events stay privately on your phone.
+            Zero cloud sync · {events.length} events saved on device
           </Text>
         </View>
       </View>
 
-      {/* Guardrails */}
+      {/* Digital Wellbeing Guardrails Card */}
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Digital Wellbeing Guardrails</Text>
+        <Text style={styles.sectionTitle}>Wellbeing Guardrails</Text>
 
         <View style={styles.settingRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Pause Tracking</Text>
-            <Text style={styles.settingDesc}>Temporarily stop logging simulated views</Text>
+          <View style={styles.rowGap}>
+            <PauseCircle size={19} color={COLORS.ink} strokeWidth={2} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingLabel}>Pause Tracking</Text>
+              <Text style={styles.settingDesc}>Stop logging reels temporarily</Text>
+            </View>
           </View>
           <Switch
             value={settings.trackingPaused}
             onValueChange={(v) => onUpdateSettings({ ...settings, trackingPaused: v })}
-            trackColor={{ false: '#263728', true: COLORS.amber }}
-            thumbColor="#fff"
+            trackColor={{ false: '#DFE2D9', true: COLORS.amber }}
+            thumbColor="#FFFFFF"
           />
         </View>
 
+        <View style={styles.divider} />
+
         <View style={styles.settingRow}>
           <View style={styles.rowGap}>
-            <Moon size={16} color={COLORS.amber} />
-            <View>
-              <Text style={styles.settingLabel}>Night-Owl Mode (11PM–5AM)</Text>
-              <Text style={styles.settingDesc}>Flag late-night doomscrolling in Burnout Risk</Text>
+            <Moon size={19} color={COLORS.ink} strokeWidth={2} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingLabel}>Night-Owl Mode</Text>
+              <Text style={styles.settingDesc}>Flag 11 PM – 5 AM scrolling</Text>
             </View>
           </View>
           <Switch
             value={settings.nightOwlModeEnabled ?? true}
             onValueChange={(v) => onUpdateSettings({ ...settings, nightOwlModeEnabled: v })}
-            trackColor={{ false: '#263728', true: COLORS.accent }}
-            thumbColor="#fff"
+            trackColor={{ false: '#DFE2D9', true: COLORS.accent }}
+            thumbColor="#FFFFFF"
           />
         </View>
 
+        <View style={styles.divider} />
+
         <View style={styles.settingRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Daily Wellbeing Report</Text>
-            <Text style={styles.settingDesc}>Summary scheduled at {settings.dailyReportTime}</Text>
+          <View style={styles.rowGap}>
+            <Bell size={19} color={COLORS.ink} strokeWidth={2} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingLabel}>Daily Wellbeing Report</Text>
+              <Text style={styles.settingDesc}>Scheduled daily at {settings.dailyReportTime}</Text>
+            </View>
           </View>
           <Switch
             value={settings.dailyReportEnabled}
             onValueChange={(v) => onUpdateSettings({ ...settings, dailyReportEnabled: v })}
-            trackColor={{ false: '#263728', true: COLORS.accent }}
-            thumbColor="#fff"
+            trackColor={{ false: '#DFE2D9', true: COLORS.accent }}
+            thumbColor="#FFFFFF"
           />
         </View>
 
         <TouchableOpacity
-          style={styles.actionBtnFull}
+          style={styles.pillBtnOutline}
           onPress={async () => {
             const todayKey = toDateKey(new Date());
             const todayCount = events.filter((e) => toDateKey(e.startedAt) === todayKey).length;
@@ -254,19 +320,236 @@ export function SettingsScreen({
             }
           }}
         >
-          <BellRing size={15} color={COLORS.accent} />
-          <Text style={styles.actionBtnText}>Test Wellbeing & Goal Push Notification</Text>
+          <BellRing size={14} color={COLORS.ink} />
+          <Text style={styles.pillBtnText}>Test Wellbeing Notification</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Career & Life Goal Profile */}
+      {/* Tracked Platforms 2x2 Pill Grid */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Tracked Platforms</Text>
+        <View style={styles.platGrid}>
+          {(['youtube', 'instagram', 'tiktok', 'facebook'] as Platform[]).map((p) => {
+            const enabled = settings.enabledPlatforms[p];
+            return (
+              <TouchableOpacity
+                key={p}
+                style={[styles.platTogglePill, enabled && styles.platToggleOn]}
+                onPress={() => togglePlatform(p)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.platToggleLeft}>
+                  <PlatformIcon platform={p} size={22} />
+                  <Text style={styles.platToggleLabel}>{getPlatformLabel(p)}</Text>
+                </View>
+                <View
+                  style={[
+                    styles.miniToggle,
+                    { backgroundColor: enabled ? COLORS.accent : '#DFE2D9' },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.miniThumb,
+                      enabled ? { alignSelf: 'flex-end' } : { alignSelf: 'flex-start' },
+                    ]}
+                  >
+                    {enabled && <Check size={9} color={COLORS.accentDark} strokeWidth={3} />}
+                  </View>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Android Permissions Lavender Card */}
+      <View style={styles.permCard}>
+        <View style={styles.permCardHeader}>
+          <Text style={styles.permCardTitle}>Android Permissions</Text>
+          {onOpenPermissionSetup && (
+            <TouchableOpacity
+              style={styles.whiteArrowCircle}
+              onPress={onOpenPermissionSetup}
+              accessibilityLabel="Open permission guide"
+            >
+              <ArrowRight size={15} color={COLORS.ink} strokeWidth={2.3} />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View style={styles.permPillsRow}>
+          <TouchableOpacity style={styles.permStatusPill} onPress={openAndroidUsageSettings}>
+            <Text style={styles.permStatusText}>
+              {permStatus.usageGranted ? '✓ ' : ''}Usage
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.permStatusPill} onPress={openAndroidOverlaySettings}>
+            <Text style={styles.permStatusText}>
+              {permStatus.overlayGranted ? '✓ ' : ''}Overlay
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.permStatusPill} onPress={openAndroidAccessibilitySettings}>
+            <Text style={styles.permStatusText}>
+              {permStatus.accessibilityGranted ? '✓ ' : ''}Accessibility
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.overlayToggleRow}>
+          <Text style={styles.overlayToggleText}>
+            {isAndroidUsageTrackerAvailable()
+              ? 'Floating Counter Overlay'
+              : 'Floating Overlay (APK build)'}
+          </Text>
+          <Switch
+            value={floatingOverlayEnabled}
+            onValueChange={async (val) => {
+              setFloatingOverlayEnabledState(val);
+              await setFloatingOverlayEnabled(val);
+              notify(val ? 'Floating counter enabled' : 'Floating counter hidden');
+            }}
+            trackColor={{ false: 'rgba(255,255,255,0.45)', true: COLORS.ink }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+      </View>
+
+      {/* Data & Backup */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Data & Backup</Text>
+
+        <View style={styles.pillRow}>
+          <TouchableOpacity
+            style={styles.exportPill}
+            onPress={() =>
+              shareTextFile(
+                `scrollmeter-backup-${new Date().toISOString().slice(0, 10)}.json`,
+                exportEventsAsJson(events, settings),
+                'application/json'
+              )
+            }
+          >
+            <Download size={13} color={COLORS.ink} />
+            <Text style={styles.exportPillText}>Export JSON</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.exportPill}
+            onPress={() =>
+              shareTextFile(
+                `scrollmeter-events-${new Date().toISOString().slice(0, 10)}.csv`,
+                eventsToCsv(events),
+                'text/csv'
+              )
+            }
+          >
+            <Download size={13} color={COLORS.ink} />
+            <Text style={styles.exportPillText}>Export CSV</Text>
+          </TouchableOpacity>
+        </View>
+
+        <TouchableOpacity
+          style={styles.vaultPillDark}
+          onPress={async () => {
+            const uri = await requestDeviceVaultFolder();
+            if (!uri) return;
+            const nextSettings = { ...settings, deviceVaultUri: uri };
+            onUpdateSettings(nextSettings);
+            const ok = await syncToDeviceVault(uri, events, nextSettings);
+            if (ok) notify('Device Vault folder linked & synced!');
+          }}
+        >
+          <FolderSync size={14} color="#FFFFFF" />
+          <Text style={styles.vaultPillDarkText}>
+            {settings.deviceVaultUri ? 'Device Vault Linked' : 'Link Device Vault Folder'}
+          </Text>
+        </TouchableOpacity>
+
+        <View style={styles.pillRow}>
+          <TouchableOpacity
+            style={styles.exportPill}
+            onPress={() => {
+              const summary = buildDailySummary(events);
+              shareTextFile(
+                `scrollmeter-report-${new Date().toISOString().slice(0, 10)}.md`,
+                generateMarkdownReport(events, summary),
+                'text/markdown'
+              );
+            }}
+          >
+            <FileText size={13} color={COLORS.ink} />
+            <Text style={styles.exportPillText}>Markdown Report</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.exportPill} onPress={handleImportJson}>
+            <Upload size={13} color={COLORS.ink} />
+            <Text style={styles.exportPillText}>Import JSON</Text>
+          </TouchableOpacity>
+        </View>
+
+        <TouchableOpacity
+          style={styles.exportPill}
+          onPress={async () => {
+            const uri = settings.deviceVaultUri || (await requestDeviceVaultFolder());
+            if (!uri) return;
+            const res = await restoreFromDeviceVault(uri);
+            if (res.success && res.events) {
+              onImportEvents(res.events);
+              if (res.settings) onUpdateSettings({ ...res.settings, deviceVaultUri: uri });
+              notify(`Restored ${res.events.length} events from Device Vault!`);
+            } else {
+              Alert.alert('Restore Notice', res.error || 'No vault found in folder.');
+            }
+          }}
+        >
+          <Upload size={13} color={COLORS.ink} />
+          <Text style={styles.exportPillText}>Restore from Device Vault</Text>
+        </TouchableOpacity>
+
+        <View style={styles.versionRow}>
+          <Text style={styles.versionText}>ScrollMeter v{CURRENT_APP_VERSION}</Text>
+          <TouchableOpacity
+            style={styles.updateCheckBtn}
+            onPress={async () => {
+              const status = await checkForAppUpdates();
+              if (!status.hasUpdate) {
+                Alert.alert('Up to Date', `You are running the latest version (v${CURRENT_APP_VERSION}).`);
+                return;
+              }
+              Alert.alert(
+                'Update Available',
+                status.releaseNotes || `New version ${status.latestVersion} is ready!`,
+                [
+                  { text: 'Later', style: 'cancel' },
+                  {
+                    text: 'Update Now',
+                    onPress: () => {
+                      if (status.updateType === 'ota') {
+                        applyOtaUpdate();
+                      } else if (status.downloadUrl) {
+                        Linking.openURL(status.downloadUrl);
+                      }
+                    },
+                  },
+                ]
+              );
+            }}
+          >
+            <ArrowDownCircle size={13} color={COLORS.accentDark} />
+            <Text style={styles.updateCheckText}>Check Updates</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Career Goal & Micro-Habit */}
       <View style={styles.card}>
         <View style={styles.rowGap}>
-          <Target size={16} color={COLORS.accent} />
+          <Target size={16} color={COLORS.ink} />
           <Text style={styles.sectionTitle}>Career Goal & Micro-Habit</Text>
         </View>
         <Text style={styles.settingDesc}>
-          When you lose 30–40 mins scrolling, ScrollMeter reminds you what to do instead:
+          When you lose 30–60 mins scrolling, ScrollMeter reminds you what to do instead:
         </Text>
 
         <TextInput
@@ -293,7 +576,7 @@ export function SettingsScreen({
 
         <TextInput
           style={styles.input}
-          placeholder="Skill / Goal to do instead (e.g. Learn English)"
+          placeholder="Skill to do instead (e.g. UI Design)"
           placeholderTextColor={COLORS.textDim}
           value={settings.goalProfile?.primarySkill || ''}
           onChangeText={(txt) =>
@@ -367,238 +650,6 @@ export function SettingsScreen({
         </View>
       </View>
 
-      {/* Live Overlay & Real Android Usage Tracking */}
-      <View style={styles.card}>
-        <View style={styles.rowGap}>
-          <Layers size={16} color={COLORS.accent} />
-          <Text style={styles.sectionTitle}>Live Overlay & App Tracking (IG/YT/FB)</Text>
-        </View>
-        <Text style={styles.settingDesc}>
-          {isAndroidUsageTrackerAvailable()
-            ? 'Enable Overlay + Accessibility to show a draggable counter badge inside Reels, Shorts & TikTok.'
-            : 'Native Android Overlay & Accessibility module included. Build an Android APK to activate live in-app reel counting.'}
-        </Text>
-
-        <View style={styles.settingRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Floating Counter Overlay</Text>
-            <Text style={styles.settingDesc}>
-              Show draggable counter while watching Reels/Shorts (auto-hides on Home, Lock, or Comments)
-            </Text>
-          </View>
-          <Switch
-            value={floatingOverlayEnabled}
-            onValueChange={async (val) => {
-              setFloatingOverlayEnabledState(val);
-              await setFloatingOverlayEnabled(val);
-              notify(val ? 'Floating counter enabled' : 'Floating counter hidden');
-            }}
-            trackColor={{ false: '#263728', true: COLORS.accent }}
-            thumbColor={floatingOverlayEnabled ? '#ffffff' : COLORS.textMuted}
-          />
-        </View>
-
-        <View style={styles.btnGrid}>
-          <TouchableOpacity style={styles.actionBtn} onPress={openAndroidOverlaySettings}>
-            <Text style={styles.actionBtnText}>
-              1. Top Overlay {permStatus.overlayGranted ? '✓' : ''}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} onPress={openAndroidAccessibilitySettings}>
-            <Text style={styles.actionBtnText}>
-              2. Reel Counter {permStatus.accessibilityGranted ? '✓' : ''}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {onOpenPermissionSetup && (
-          <TouchableOpacity
-            style={[styles.actionBtnFull, { marginTop: 8 }]}
-            onPress={onOpenPermissionSetup}
-          >
-            <ShieldCheck size={15} color={COLORS.accent} />
-            <Text style={styles.actionBtnText}>Review Setup Permissions (Guided)</Text>
-          </TouchableOpacity>
-        )}
-
-        <View style={styles.btnGrid}>
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={async () => {
-              const res = await syncAndroidUsageEvents();
-              if (!res.available) {
-                Alert.alert(
-                  'APK Build Required',
-                  'Real Android tracking works in the built APK. Grant Top Overlay, Accessibility, and Usage Access.'
-                );
-                return;
-              }
-              if (res.events.length > 0) {
-                if (onSyncLiveEvents) {
-                  onSyncLiveEvents(res.events);
-                } else {
-                  onImportEvents(res.events);
-                }
-              }
-              if (!res.granted) {
-                Alert.alert(
-                  'Usage Access Required',
-                  res.events.length > 0
-                    ? `Synced ${res.events.length} live reel events, but please grant Usage Access for full app-time fallback.`
-                    : 'Please grant Usage Access to ScrollMeter in Android Settings.',
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Open Settings', onPress: openAndroidUsageSettings },
-                  ]
-                );
-                return;
-              }
-              if (res.events.length > 0) {
-                notify(`Synced ${res.events.length} Android reel/usage events!`);
-              } else {
-                notify('No new short-form app usage recorded today.');
-              }
-            }}
-          >
-            <RefreshCw size={14} color={COLORS.accent} />
-            <Text style={styles.actionBtnText}>Sync Live Stats</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} onPress={openAndroidUsageSettings}>
-            <Text style={styles.actionBtnText}>
-              3. Usage Access {permStatus.usageGranted ? '✓' : ''}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View
-          style={{
-            marginTop: 12,
-            padding: 12,
-            borderRadius: 10,
-            backgroundColor: COLORS.bgPrimary,
-            borderWidth: 1,
-            borderColor: COLORS.borderSubtle,
-          }}
-        >
-          <Text style={{ color: COLORS.accent, fontSize: 12, fontWeight: '700', marginBottom: 4 }}>
-            Android 13+ "Restricted setting" Guide
-          </Text>
-          <Text style={{ color: COLORS.textSecondary, fontSize: 12, lineHeight: 18 }}>
-            If Android blocks Accessibility for ScrollMeter:{'\n'}
-            1. Open Phone Settings -&gt; Apps -&gt; ScrollMeter{'\n'}
-            2. Tap the 3-dot menu (top right) -&gt; Allow restricted settings{'\n'}
-            3. Come back, tap "2. Reel Counter", and turn ScrollMeter ON.
-          </Text>
-        </View>
-      </View>
-
-      {/* Persistent Device Vault (Survives Uninstall) */}
-      <View style={styles.card}>
-        <View style={styles.rowGap}>
-          <FolderSync size={16} color={COLORS.accent} />
-          <Text style={styles.sectionTitle}>Device Vault (Survives Uninstall)</Text>
-        </View>
-        <Text style={styles.settingDesc}>
-          {settings.deviceVaultUri
-            ? 'Auto-saving all logs & goals to your chosen phone folder. Your data stays safe even if you uninstall the app.'
-            : 'Choose a folder on your phone (e.g. Documents or Downloads) to keep your data safe if you ever uninstall ScrollMeter.'}
-        </Text>
-        <View style={styles.btnGrid}>
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={async () => {
-              const uri = await requestDeviceVaultFolder();
-              if (!uri) return;
-              const nextSettings = { ...settings, deviceVaultUri: uri };
-              onUpdateSettings(nextSettings);
-              const ok = await syncToDeviceVault(uri, events, nextSettings);
-              if (ok) notify('Device Vault folder linked & synced!');
-            }}
-          >
-            <FolderSync size={14} color={COLORS.accent} />
-            <Text style={styles.actionBtnText}>
-              {settings.deviceVaultUri ? 'Change Folder' : 'Allow Storage'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={async () => {
-              const uri = settings.deviceVaultUri || (await requestDeviceVaultFolder());
-              if (!uri) return;
-              const res = await restoreFromDeviceVault(uri);
-              if (res.success && res.events) {
-                onImportEvents(res.events);
-                if (res.settings) onUpdateSettings({ ...res.settings, deviceVaultUri: uri });
-                notify(`Restored ${res.events.length} events from Device Vault!`);
-              } else {
-                Alert.alert('Restore Notice', res.error || 'No vault found in folder.');
-              }
-            }}
-          >
-            <Upload size={14} color="#fff" />
-            <Text style={styles.actionBtnText}>Restore Vault</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* App Updates */}
-      <View style={styles.card}>
-        <View style={styles.rowGap}>
-          <ArrowDownCircle size={16} color={COLORS.accent} />
-          <Text style={styles.sectionTitle}>App Version & Updates (v{CURRENT_APP_VERSION})</Text>
-        </View>
-        <TouchableOpacity
-          style={styles.actionBtnFull}
-          onPress={async () => {
-            const status = await checkForAppUpdates();
-            if (!status.hasUpdate) {
-              Alert.alert('Up to Date', `You are running the latest version (v${CURRENT_APP_VERSION}).`);
-              return;
-            }
-            Alert.alert(
-              'Update Available',
-              status.releaseNotes || `New version ${status.latestVersion} is ready!`,
-              [
-                { text: 'Later', style: 'cancel' },
-                {
-                  text: 'Update Now',
-                  onPress: () => {
-                    if (status.updateType === 'ota') {
-                      applyOtaUpdate();
-                    } else if (status.downloadUrl) {
-                      Linking.openURL(status.downloadUrl);
-                    }
-                  },
-                },
-              ]
-            );
-          }}
-        >
-          <ArrowDownCircle size={15} color={COLORS.accent} />
-          <Text style={styles.actionBtnText}>Check for App Updates</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Monitored Platforms */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Monitored Platforms</Text>
-        {(['youtube', 'instagram', 'tiktok', 'facebook'] as Platform[]).map((p) => (
-          <View key={p} style={styles.settingRow}>
-            <View style={styles.rowGap}>
-              <PlatformIcon platform={p} size={20} />
-              <Text style={styles.settingLabel}>{getPlatformLabel(p)}</Text>
-            </View>
-            <Switch
-              value={settings.enabledPlatforms[p]}
-              onValueChange={() => togglePlatform(p)}
-              trackColor={{ false: '#263728', true: COLORS.accent }}
-              thumbColor="#fff"
-            />
-          </View>
-        ))}
-      </View>
-
       {/* Retention Policy */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Local Data Retention</Text>
@@ -623,66 +674,7 @@ export function SettingsScreen({
             );
           })}
         </View>
-      </View>
 
-      {/* Export & Backup */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Backup & Reports</Text>
-
-        <View style={styles.btnGrid}>
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() =>
-              shareTextFile(
-                `scrollmeter-backup-${new Date().toISOString().slice(0, 10)}.json`,
-                exportEventsAsJson(events, settings),
-                'application/json'
-              )
-            }
-          >
-            <Download size={15} color={COLORS.accent} />
-            <Text style={styles.actionBtnText}>Export JSON</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() =>
-              shareTextFile(
-                `scrollmeter-events-${new Date().toISOString().slice(0, 10)}.csv`,
-                eventsToCsv(events),
-                'text/csv'
-              )
-            }
-          >
-            <Download size={15} color={COLORS.accent} />
-            <Text style={styles.actionBtnText}>Export CSV</Text>
-          </TouchableOpacity>
-        </View>
-
-        <TouchableOpacity
-          style={styles.actionBtnFull}
-          onPress={() => {
-            const summary = buildDailySummary(events);
-            shareTextFile(
-              `scrollmeter-report-${new Date().toISOString().slice(0, 10)}.md`,
-              generateMarkdownReport(events, summary),
-              'text/markdown'
-            );
-          }}
-        >
-          <FileText size={15} color={COLORS.accent} />
-          <Text style={styles.actionBtnText}>Share Markdown Wellbeing Report</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.actionBtnFull} onPress={handleImportJson}>
-          <Upload size={15} color="#fff" />
-          <Text style={styles.actionBtnText}>Import & Validate JSON Backup</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Data Management */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Data Management</Text>
         <TouchableOpacity
           style={styles.dangerBtn}
           onPress={() =>
@@ -693,7 +685,7 @@ export function SettingsScreen({
           }
         >
           <Trash2 size={14} color={COLORS.rose} />
-          <Text style={styles.dangerBtnText}>Delete All Data</Text>
+          <Text style={styles.dangerBtnText}>Delete All Local Data</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>
@@ -702,120 +694,272 @@ export function SettingsScreen({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bgPrimary },
-  content: { padding: 16, gap: 14, paddingBottom: 36 },
+  content: { paddingHorizontal: 18, paddingTop: 10, gap: 14, paddingBottom: 108 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  screenTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  screenSub: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  circleIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.bgCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    ...CARD_SHADOW,
+  },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.bgPill,
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
-    borderRadius: 12,
-    padding: 10,
+    backgroundColor: COLORS.accentSoft,
+    borderRadius: 14,
+    padding: 11,
   },
-  bannerText: { color: COLORS.accent, fontSize: 12, fontWeight: '700' },
+  bannerText: { color: COLORS.accentDark, fontSize: 12, fontWeight: '700' },
   privacyCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: COLORS.bgPill,
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
-    borderRadius: 16,
-    padding: 14,
+    gap: 13,
+    backgroundColor: COLORS.accent,
+    borderRadius: 24,
+    padding: 16,
   },
-  privacyTitle: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '700' },
-  privacySub: { color: COLORS.textMuted, fontSize: 11, marginTop: 2 },
+  privacyIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  privacyTitle: { color: COLORS.ink, fontSize: 15, fontWeight: '800' },
+  privacySub: { color: 'rgba(25,27,30,0.72)', fontSize: 12, fontWeight: '600', marginTop: 2 },
   card: {
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 18,
-    padding: 14,
+    borderRadius: 24,
+    padding: 16,
     gap: 12,
+    ...CARD_SHADOW,
   },
-  sectionTitle: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '700' },
+  sectionTitle: { color: COLORS.textPrimary, fontSize: 16, fontWeight: '800' },
   settingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  settingLabel: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '600' },
-  settingDesc: { color: COLORS.textMuted, fontSize: 11 },
-  retentionRow: { flexDirection: 'row', gap: 8 },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 11, flex: 1 },
+  settingLabel: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '700' },
+  settingDesc: { color: COLORS.textMuted, fontSize: 12, fontWeight: '500' },
+  divider: {
+    height: 1,
+    backgroundColor: COLORS.borderSubtle,
+  },
+  pillBtnOutline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.bgPrimary,
+    borderRadius: 99,
+    paddingVertical: 10,
+    marginTop: 2,
+  },
+  pillBtnText: { color: COLORS.ink, fontSize: 12, fontWeight: '700' },
+  platGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  platTogglePill: {
+    width: '48.6%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.bgPrimary,
+    borderRadius: 99,
+    paddingLeft: 9,
+    paddingRight: 7,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  platToggleOn: {
+    backgroundColor: COLORS.bgCard,
+    borderColor: COLORS.accentBorder,
+  },
+  platToggleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  platToggleLabel: {
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  miniToggle: {
+    width: 34,
+    height: 20,
+    borderRadius: 10,
+    padding: 2,
+    justifyContent: 'center',
+  },
+  miniThumb: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  permCard: {
+    backgroundColor: COLORS.lavender,
+    borderRadius: 24,
+    padding: 16,
+    gap: 12,
+  },
+  permCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  permCardTitle: {
+    color: COLORS.ink,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  whiteArrowCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  permPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  permStatusPill: {
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  permStatusText: {
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  overlayToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 2,
+  },
+  overlayToggleText: {
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  exportPill: {
+    flex: 1,
+    minWidth: '30%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: COLORS.bgPrimary,
+    borderRadius: 99,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  exportPillText: { color: COLORS.ink, fontSize: 11, fontWeight: '700' },
+  vaultPillDark: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.ink,
+    borderRadius: 99,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+  },
+  vaultPillDarkText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  versionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderSubtle,
+  },
+  versionText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600' },
+  updateCheckBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.accentSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  updateCheckText: { color: COLORS.accentDark, fontSize: 11, fontWeight: '800' },
+  retentionRow: { flexDirection: 'row', gap: 7 },
   retChip: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: COLORS.bgCardDark,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    paddingVertical: 9,
+    borderRadius: 99,
+    backgroundColor: COLORS.bgPrimary,
     alignItems: 'center',
   },
-  retChipActive: { backgroundColor: COLORS.bgPill, borderColor: COLORS.accent },
-  retText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '600' },
-  retTextActive: { color: COLORS.accent, fontWeight: '700' },
-  btnGrid: { flexDirection: 'row', gap: 8 },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: COLORS.bgCardDark,
+  retChipActive: { backgroundColor: COLORS.accent },
+  retText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
+  retTextActive: { color: COLORS.ink, fontWeight: '800' },
+  input: {
+    backgroundColor: COLORS.bgPrimary,
     borderWidth: 1,
     borderColor: COLORS.borderCard,
-    borderRadius: 12,
-    paddingVertical: 11,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    color: COLORS.textPrimary,
+    fontSize: 13,
   },
-  actionBtnFull: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.bgCardDark,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 12,
-    paddingVertical: 11,
-  },
-  actionBtnText: { color: COLORS.textPrimary, fontSize: 12, fontWeight: '700' },
-  secondaryBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: COLORS.bgCardDark,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 12,
-    paddingVertical: 11,
-  },
-  secondaryBtnText: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
   dangerBtn: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.roseBg,
-    borderWidth: 1,
-    borderColor: COLORS.roseBorder,
-    borderRadius: 12,
+    borderRadius: 99,
     paddingVertical: 11,
+    marginTop: 2,
   },
-  dangerBtnText: { color: COLORS.rose, fontSize: 12, fontWeight: '700' },
-  input: {
-    backgroundColor: COLORS.bgCardDark,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    color: COLORS.textPrimary,
-    fontSize: 13,
-  },
+  dangerBtnText: { color: COLORS.rose, fontSize: 12, fontWeight: '800' },
 });

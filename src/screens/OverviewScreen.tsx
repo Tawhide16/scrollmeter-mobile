@@ -7,13 +7,12 @@ import {
   StyleSheet,
 } from 'react-native';
 import {
-  Eye,
-  TrendingUp,
   Bell,
+  ArrowRight,
   ChevronRight,
   Clock,
-  Sparkles,
   Target,
+  Activity,
 } from 'lucide-react-native';
 import { ViewingEvent, UserSettings, Platform } from '../types/scrollmeter';
 import { GoalTask } from '../types/goals';
@@ -27,9 +26,10 @@ import {
   formatDuration,
   toDateKey,
 } from '../utils/analytics';
-import { PlatformIcon, getPlatformLabel } from '../components/PlatformBadge';
+import { PlatformIcon, ScrollMeterLogo, getPlatformLabel } from '../components/PlatformBadge';
 import { AchievementCard } from '../components/AchievementCard';
-import { COLORS } from '../theme/colors';
+import { ProgressRing, HatchedBarChart, HatchedBarDatum } from '../components/DesignPrimitives';
+import { CARD_SHADOW, COLORS } from '../theme/colors';
 
 interface OverviewScreenProps {
   events: ViewingEvent[];
@@ -38,6 +38,14 @@ interface OverviewScreenProps {
   onNavigateTab: (tab: 'overview' | 'goals' | 'history' | 'simulator' | 'creators' | 'settings') => void;
   onSelectPlatformFilter: (platform: Platform) => void;
   onToggleDailyReport: () => void;
+  onToggleTracking?: () => void;
+}
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
 }
 
 export function OverviewScreen({
@@ -47,6 +55,7 @@ export function OverviewScreen({
   onNavigateTab,
   onSelectPlatformFilter,
   onToggleDailyReport,
+  onToggleTracking,
 }: OverviewScreenProps) {
   const summary = buildDailySummary(events);
   const todayStr = toDateKey(new Date());
@@ -56,8 +65,24 @@ export function OverviewScreen({
   const streakSummary = calculateWellbeingStreaks(events);
   const recentEvent = events.length > 0 ? events[0] : null;
 
-  const platformsActiveCount = Object.values(settings.enabledPlatforms).filter(Boolean).length;
+  const limitMinutes = Math.max(15, settings.goalProfile?.alertThresholdMinutes || 30);
+  const lostMinutes = Math.round(summary.estimatedSeconds / 60);
+  const dailyLimitProgress = Math.min(1, lostMinutes / limitMinutes);
+  const dailyLimitPct = Math.round((lostMinutes / limitMinutes) * 100);
+
   const maxWeeklyCount = Math.max(1, ...weeklyTrend.map((d) => d.count));
+
+  const chartData: HatchedBarDatum[] = weeklyTrend.map((day) => {
+    const pct = Math.round((day.count / maxWeeklyCount) * 100);
+    return {
+      key: day.dateStr,
+      label: day.dayName,
+      value: day.count,
+      topLabel: `${pct}%`,
+      isHighlighted: day.isToday || day.isPeak,
+      highlightBadge: day.isToday ? `${day.count} ${day.count === 1 ? 'reel' : 'reels'}` : undefined,
+    };
+  });
 
   const getRelativeTime = (timestamp?: number) => {
     if (!timestamp) return 'Just now';
@@ -76,182 +101,202 @@ export function OverviewScreen({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      <Text style={styles.sectionHeading}>Your attention, in numbers</Text>
-
-      {/* Hero Card */}
-      <View style={styles.heroCard}>
-        <View style={styles.heroLeft}>
-          <View style={styles.eyeCircle}>
-            <Eye size={24} color={COLORS.accent} strokeWidth={2.2} />
-          </View>
+      {/* Top Header */}
+      <View style={styles.topHeader}>
+        <View style={styles.headerLeft}>
+          <ScrollMeterLogo size={42} />
           <View>
-            <View style={styles.heroCountRow}>
-              <Text style={styles.heroCount}>{summary.total}</Text>
-              <Text style={styles.heroCountLabel}>Shorts watched</Text>
-            </View>
-            <Text style={styles.heroSubtext}>
-              across {platformsActiveCount} platforms · {formatDuration(summary.estimatedSeconds)}
-            </Text>
+            <Text style={styles.greetingText}>{getGreeting()}</Text>
+            <Text style={styles.brandTitle}>ScrollMeter</Text>
           </View>
         </View>
 
-        <View style={styles.trendBadge}>
-          <TrendingUp size={13} color={COLORS.accent} />
-          <Text style={styles.trendText}>+{summary.trendVsLastWeekPercent}%</Text>
+        <View style={styles.headerRight}>
+          <TouchableOpacity
+            style={styles.statusPill}
+            activeOpacity={0.78}
+            onPress={onToggleTracking}
+          >
+            <View
+              style={[
+                styles.statusDot,
+                { backgroundColor: settings.trackingPaused ? COLORS.amber : '#84CC16' },
+              ]}
+            />
+            <Text style={styles.statusText}>
+              {settings.trackingPaused ? 'Paused' : 'Active'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.iconCircleBtn,
+              settings.dailyReportEnabled && styles.iconCircleActive,
+            ]}
+            activeOpacity={0.78}
+            onPress={onToggleDailyReport}
+            accessibilityLabel="Toggle daily wellbeing report"
+          >
+            <Bell
+              size={18}
+              color={settings.dailyReportEnabled ? COLORS.ink : COLORS.textMuted}
+              strokeWidth={2}
+            />
+            {settings.dailyReportEnabled && <View style={styles.bellDot} />}
+          </TouchableOpacity>
         </View>
       </View>
 
-      {/* Real-Time Today's Tasks Card */}
+      {/* Hero Lime Card */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroDecorCircleLg} />
+        <View style={styles.heroDecorCircleSm} />
+
+        <View style={styles.heroLeft}>
+          <View style={styles.heroLabelRow}>
+            <Clock size={14} color={COLORS.ink} strokeWidth={2.2} />
+            <Text style={styles.heroEyebrow}>Today's ScrollMeter</Text>
+          </View>
+          <Text style={styles.heroCount}>
+            {summary.total} {summary.total === 1 ? 'Short' : 'Shorts'}
+          </Text>
+          <Text style={styles.heroSubtext}>
+            {formatDuration(summary.estimatedSeconds)} watched · +{summary.trendVsLastWeekPercent}% vs last wk
+          </Text>
+        </View>
+
+        <ProgressRing
+          size={88}
+          strokeWidth={8}
+          progress={dailyLimitProgress}
+          trackColor="rgba(255,255,255,0.45)"
+          progressColor="#FFFFFF"
+        >
+          <Text style={styles.ringValue}>{Math.min(999, dailyLimitPct)}%</Text>
+          <Text style={styles.ringLabel}>Daily limit</Text>
+        </ProgressRing>
+      </View>
+
+      {/* Today's Tasks (Live) Lavender Card */}
       <TouchableOpacity
-        style={styles.goalCard}
-        activeOpacity={0.8}
+        style={styles.tasksCard}
+        activeOpacity={0.86}
         onPress={() => onNavigateTab('goals')}
       >
-        <View style={styles.goalHeader}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Clock size={15} color={COLORS.accent} />
-            <Text style={styles.goalTitle}>Today's Tasks (Live)</Text>
-          </View>
-          <Text style={styles.goalEditLink}>Manage →</Text>
-        </View>
-        {taskMetrics.total === 0 ? (
-          <Text style={styles.goalBody}>
-            No tasks for today yet — tap here to add a task in Goals.
-          </Text>
-        ) : (
-          <View style={{ gap: 8, marginTop: 4 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ color: COLORS.textPrimary, fontSize: 18, fontWeight: '800' }}>
-                  {taskMetrics.total}
-                </Text>
-                <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>Total</Text>
-              </View>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ color: COLORS.accent, fontSize: 18, fontWeight: '800' }}>
-                  {taskMetrics.completed}
-                </Text>
-                <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>Completed</Text>
-              </View>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ color: COLORS.amber, fontSize: 18, fontWeight: '800' }}>
-                  {taskMetrics.pending}
-                </Text>
-                <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>Pending</Text>
-              </View>
-              <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ color: '#60a5fa', fontSize: 18, fontWeight: '800' }}>
-                  {taskMetrics.upcoming.length}
-                </Text>
-                <Text style={{ color: COLORS.textMuted, fontSize: 11 }}>Upcoming</Text>
-              </View>
+        <View style={styles.tasksHeader}>
+          <View style={styles.tasksTitleRow}>
+            <Text style={styles.tasksTitle}>Today's Tasks</Text>
+            <View style={styles.liveBadge}>
+              <Activity size={11} color={COLORS.ink} strokeWidth={2.4} />
+              <Text style={styles.liveText}>LIVE</Text>
             </View>
-            {taskMetrics.upcoming.length > 0 && (
-              <Text style={styles.goalBody} numberOfLines={1}>
-                Next:{' '}
-                <Text style={{ color: COLORS.accent, fontWeight: '700' }}>
-                  {taskMetrics.upcoming[0].title}
-                </Text>
-                {taskMetrics.upcoming[0].timeStr
-                  ? ` at ${formatTimeDisplay(taskMetrics.upcoming[0].timeStr)}`
-                  : ''}
-              </Text>
-            )}
           </View>
-        )}
+
+          <View style={styles.whiteArrowCircle}>
+            <ArrowRight size={16} color={COLORS.ink} strokeWidth={2.3} />
+          </View>
+        </View>
+
+        <View style={styles.taskPillsRow}>
+          <View style={styles.taskStatPill}>
+            <Text style={styles.taskStatText}>
+              <Text style={styles.taskStatBold}>{taskMetrics.total}</Text> Total
+            </Text>
+          </View>
+          <View style={styles.taskStatPill}>
+            <Text style={styles.taskStatText}>
+              <Text style={styles.taskStatBold}>{taskMetrics.completed}</Text> Done
+            </Text>
+          </View>
+          <View style={styles.taskStatPill}>
+            <Text style={styles.taskStatText}>
+              <Text style={styles.taskStatBold}>{taskMetrics.pending}</Text> Left
+            </Text>
+          </View>
+        </View>
+
+        <Text style={styles.tasksNext} numberOfLines={1}>
+          {taskMetrics.upcoming.length > 0
+            ? `Next: ${taskMetrics.upcoming[0].title}${
+                taskMetrics.upcoming[0].timeStr
+                  ? ` · ${formatTimeDisplay(taskMetrics.upcoming[0].timeStr)}`
+                  : ''
+              }`
+            : taskMetrics.total === 0
+            ? 'No tasks scheduled yet — tap to add one'
+            : 'All scheduled tasks are complete for today'}
+        </Text>
       </TouchableOpacity>
 
-      {/* Career & Goal Focus Card */}
-      {settings.goalProfile?.onboardingCompleted && (
-        <TouchableOpacity
-          style={styles.goalCard}
-          activeOpacity={0.8}
-          onPress={() => onNavigateTab('settings')}
-        >
-          <View style={styles.goalHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Target size={15} color={COLORS.accent} />
-              <Text style={styles.goalTitle}>
-                {settings.goalProfile.careerGoal || 'Your Focus Goal'}
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={styles.goalThreshold}>
-                Alert at {settings.goalProfile.alertThresholdMinutes || 30}m
-              </Text>
-              <Text style={styles.goalEditLink}>Edit →</Text>
-            </View>
+      {/* Career Focus Goal Dark Charcoal Banner */}
+      <TouchableOpacity
+        style={styles.focusBanner}
+        activeOpacity={0.86}
+        onPress={() => onNavigateTab('settings')}
+      >
+        <View style={styles.focusLeft}>
+          <View style={styles.focusIconWrap}>
+            <Target size={16} color={COLORS.accent} strokeWidth={2.3} />
           </View>
-          {settings.goalProfile.primarySkill ? (
-            <Text style={styles.goalBody}>
-              Lost {Math.round(summary.estimatedSeconds / 60)}m today — you can{' '}
-              <Text style={{ color: COLORS.accent, fontWeight: '700' }}>
-                {settings.goalProfile.primarySkill}
-              </Text>{' '}
-              instead!
-            </Text>
-          ) : null}
-        </TouchableOpacity>
-      )}
+          <Text style={styles.focusText} numberOfLines={2}>
+            {settings.goalProfile?.primarySkill
+              ? `Lost ${lostMinutes}m today — practice ${settings.goalProfile.primarySkill} instead!`
+              : settings.goalProfile?.careerGoal
+              ? `Goal: ${settings.goalProfile.careerGoal} · ${lostMinutes}m scrolled today`
+              : `Lost ${lostMinutes}m today — set a focus goal to stay on track`}
+          </Text>
+        </View>
+        <View style={styles.alertPill}>
+          <Text style={styles.alertPillText}>Alert {limitMinutes}m</Text>
+        </View>
+      </TouchableOpacity>
 
-      {/* Platform Breakdown Grid */}
-      <View style={styles.platformGrid}>
-        {(['youtube', 'instagram', 'tiktok', 'facebook'] as Platform[]).map((p) => {
-          const count = summary.platformBreakdown[p] || 0;
-          return (
-            <TouchableOpacity
-              key={p}
-              style={styles.platformCard}
-              activeOpacity={0.75}
-              onPress={() => onSelectPlatformFilter(p)}
-            >
-              <View style={styles.platformCardTop}>
-                <PlatformIcon platform={p} size={22} />
-                <Text style={styles.platformCount}>{count}</Text>
-              </View>
-              <Text style={styles.platformName}>{getPlatformLabel(p)}</Text>
-            </TouchableOpacity>
-          );
-        })}
+      {/* Platform Breakdown 2x2 Grid */}
+      <View style={styles.sectionBlock}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Platform Breakdown</Text>
+          <TouchableOpacity onPress={() => onNavigateTab('history')}>
+            <Text style={styles.sectionLink}>See All</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.platformGrid}>
+          {(['youtube', 'instagram', 'tiktok', 'facebook'] as Platform[]).map((p) => {
+            const count = summary.platformBreakdown[p] || 0;
+            return (
+              <TouchableOpacity
+                key={p}
+                style={styles.platformCard}
+                activeOpacity={0.78}
+                onPress={() => onSelectPlatformFilter(p)}
+              >
+                <PlatformIcon platform={p} size={34} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.platformCount}>{count}</Text>
+                  <Text style={styles.platformName}>{getPlatformLabel(p)}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
-      {/* Weekly Trend Bar Chart */}
+      {/* Weekly Trend Card */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle}>Your Weekly Trend</Text>
+          <Text style={styles.cardTitle}>Weekly Trend</Text>
           <TouchableOpacity onPress={() => onNavigateTab('history')}>
             <Text style={styles.linkText}>Details →</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={styles.chartRow}>
-          {weeklyTrend.map((day) => {
-            const heightPct = Math.max(8, Math.round((day.count / maxWeeklyCount) * 100));
-            return (
-              <View key={day.dateStr} style={styles.barCol}>
-                <Text style={styles.barValue}>{day.count}</Text>
-                <View style={styles.barTrack}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        height: `${heightPct}%`,
-                        backgroundColor: day.isToday
-                          ? COLORS.accent
-                          : day.isPeak
-                          ? '#4ade80'
-                          : '#2c4731',
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={[styles.barDay, day.isToday && { color: COLORS.accent, fontWeight: '700' }]}>
-                  {day.dayName}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
+        <HatchedBarChart
+          data={chartData}
+          maxValue={maxWeeklyCount}
+          height={102}
+          barWidth={26}
+          patternId="overviewTrend"
+        />
       </View>
 
       {/* Top Creators Preview */}
@@ -264,25 +309,43 @@ export function OverviewScreen({
         </View>
 
         {topCreators.length === 0 ? (
-          <Text style={styles.emptyText}>No creator activity yet.</Text>
+          <Text style={styles.emptyText}>No creator activity recorded yet.</Text>
         ) : (
           <View style={styles.creatorList}>
             {topCreators.map((c, idx) => (
               <View key={c.creatorName} style={styles.creatorRow}>
                 <View style={styles.creatorLeft}>
-                  <View style={styles.rankBadge}>
-                    <Text style={styles.rankText}>#{idx + 1}</Text>
+                  <View
+                    style={[
+                      styles.rankBadge,
+                      idx === 0
+                        ? { backgroundColor: COLORS.accent }
+                        : idx === 1
+                        ? { backgroundColor: COLORS.ink }
+                        : { backgroundColor: COLORS.lavender },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.rankText,
+                        { color: idx === 0 ? COLORS.ink : '#FFFFFF' },
+                      ]}
+                    >
+                      #{idx + 1}
+                    </Text>
                   </View>
-                  <View>
-                    <Text style={styles.creatorName}>{c.creatorName}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.creatorName} numberOfLines={1}>
+                      {c.creatorName}
+                    </Text>
                     <Text style={styles.creatorSub}>
-                      {c.totalViews} reels · {formatDuration(c.totalSeconds)}
+                      {c.totalViews} {c.totalViews === 1 ? 'reel' : 'reels'} · {formatDuration(c.totalSeconds)}
                     </Text>
                   </View>
                 </View>
                 <View style={styles.creatorPlatforms}>
                   {c.platforms.slice(0, 2).map((pl) => (
-                    <PlatformIcon key={pl} platform={pl} size={16} />
+                    <PlatformIcon key={pl} platform={pl} size={20} />
                   ))}
                 </View>
               </View>
@@ -295,11 +358,11 @@ export function OverviewScreen({
       {recentEvent && (
         <TouchableOpacity
           style={styles.recentCard}
-          activeOpacity={0.8}
+          activeOpacity={0.82}
           onPress={() => onNavigateTab('history')}
         >
           <View style={styles.recentLeft}>
-            <PlatformIcon platform={recentEvent.platform} size={26} />
+            <PlatformIcon platform={recentEvent.platform} size={32} />
             <View style={{ flex: 1 }}>
               <Text style={styles.recentTitle} numberOfLines={1}>
                 {recentEvent.title || recentEvent.creatorName}
@@ -315,102 +378,286 @@ export function OverviewScreen({
 
       {/* Mindful Streaks & Milestones */}
       <AchievementCard streakSummary={streakSummary} />
-
-      {/* Daily Wellbeing Report Toggle */}
-      <TouchableOpacity
-        style={styles.reportCard}
-        activeOpacity={0.8}
-        onPress={onToggleDailyReport}
-      >
-        <View style={styles.reportLeft}>
-          <View style={styles.bellCircle}>
-            <Bell size={16} color={settings.dailyReportEnabled ? COLORS.accent : COLORS.textMuted} />
-          </View>
-          <View>
-            <Text style={styles.reportTitle}>Daily Wellbeing Report</Text>
-            <Text style={styles.reportSub}>
-              {settings.dailyReportEnabled
-                ? `Scheduled daily at ${settings.dailyReportTime}`
-                : 'Notifications paused'}
-            </Text>
-          </View>
-        </View>
-        <View
-          style={[
-            styles.togglePill,
-            settings.dailyReportEnabled ? styles.toggleOn : styles.toggleOff,
-          ]}
-        >
-          <Text
-            style={[
-              styles.toggleText,
-              { color: settings.dailyReportEnabled ? '#000' : COLORS.textMuted },
-            ]}
-          >
-            {settings.dailyReportEnabled ? 'ON' : 'OFF'}
-          </Text>
-        </View>
-      </TouchableOpacity>
-
-      {/* Quick Simulator CTA */}
-      <TouchableOpacity
-        style={styles.simCta}
-        activeOpacity={0.85}
-        onPress={() => onNavigateTab('simulator')}
-      >
-        <Sparkles size={16} color="#000" />
-        <Text style={styles.simCtaText}>Open Interactive Feed Simulator</Text>
-      </TouchableOpacity>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bgPrimary },
-  content: { padding: 16, gap: 14, paddingBottom: 32 },
-  sectionHeading: {
-    color: COLORS.textSecondary,
-    fontSize: 16,
+  content: { paddingHorizontal: 18, paddingTop: 10, gap: 15, paddingBottom: 108 },
+  topHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+  },
+  greetingText: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  brandTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.bgCard,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    ...CARD_SHADOW,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  statusText: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
     fontWeight: '700',
-    letterSpacing: -0.3,
+  },
+  iconCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.bgCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    position: 'relative',
+    ...CARD_SHADOW,
+  },
+  iconCircleActive: {
+    borderColor: COLORS.accentBorder,
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 8,
+    right: 9,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.accentDark,
   },
   heroCard: {
-    backgroundColor: COLORS.bgCard,
+    backgroundColor: COLORS.accent,
+    borderRadius: 26,
+    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  heroDecorCircleLg: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
     borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 20,
-    padding: 16,
+    borderColor: 'rgba(255,255,255,0.35)',
+    right: 52,
+    top: -54,
+  },
+  heroDecorCircleSm: {
+    position: 'absolute',
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    right: -12,
+    bottom: -48,
+  },
+  heroLeft: {
+    flex: 1,
+    paddingRight: 12,
+    gap: 5,
+  },
+  heroLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  heroEyebrow: {
+    color: COLORS.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  heroCount: {
+    color: COLORS.ink,
+    fontSize: 30,
+    fontWeight: '900',
+    letterSpacing: -0.6,
+    marginTop: 2,
+  },
+  heroSubtext: {
+    color: 'rgba(25,27,30,0.72)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  ringValue: {
+    color: COLORS.ink,
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  ringLabel: {
+    color: 'rgba(25,27,30,0.7)',
+    fontSize: 9,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  tasksCard: {
+    backgroundColor: COLORS.lavender,
+    borderRadius: 26,
+    padding: 18,
+    gap: 12,
+  },
+  tasksHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  heroLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
-  eyeCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#203122',
-    borderWidth: 1,
-    borderColor: '#2d4630',
+  tasksTitleRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
   },
-  heroCountRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  heroCount: { color: COLORS.textPrimary, fontSize: 28, fontWeight: '800' },
-  heroCountLabel: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '600' },
-  heroSubtext: { color: COLORS.textMuted, fontSize: 11, marginTop: 2 },
-  trendBadge: {
+  tasksTitle: {
+    color: COLORS.ink,
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  liveBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: COLORS.accentSoft,
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 99,
   },
-  trendText: { color: COLORS.accent, fontSize: 11, fontWeight: '700' },
+  liveText: {
+    color: COLORS.ink,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  whiteArrowCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  taskPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  taskStatPill: {
+    backgroundColor: 'rgba(255,255,255,0.6)',
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 99,
+  },
+  taskStatText: {
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  taskStatBold: {
+    fontWeight: '900',
+  },
+  tasksNext: {
+    color: 'rgba(25,27,30,0.82)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  focusBanner: {
+    backgroundColor: COLORS.ink,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  focusLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  focusIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(195,232,107,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  focusText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  alertPill: {
+    backgroundColor: 'rgba(217,119,6,0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(251,191,36,0.4)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  alertPillText: {
+    color: '#FBBF24',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  sectionBlock: {
+    gap: 10,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  sectionTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  sectionLink: {
+    color: COLORS.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+  },
   platformGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -419,146 +666,117 @@ const styles = StyleSheet.create({
   platformCard: {
     width: '48.4%',
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 16,
-    padding: 12,
-    gap: 6,
-  },
-  platformCardTop: {
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 12,
+    ...CARD_SHADOW,
   },
-  platformCount: { color: COLORS.textPrimary, fontSize: 20, fontWeight: '800' },
-  platformName: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600' },
+  platformCount: {
+    color: COLORS.textPrimary,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  platformName: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   card: {
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 18,
-    padding: 15,
+    borderRadius: 24,
+    padding: 16,
     gap: 12,
+    ...CARD_SHADOW,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  cardTitle: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '700' },
-  linkText: { color: COLORS.accent, fontSize: 12, fontWeight: '600' },
-  chartRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    height: 110,
-    paddingTop: 8,
+  cardTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
   },
-  barCol: { flex: 1, alignItems: 'center', gap: 4 },
-  barValue: { color: COLORS.textMuted, fontSize: 9, fontWeight: '600' },
-  barTrack: {
-    width: 18,
-    height: 68,
-    backgroundColor: COLORS.bgCardDark,
-    borderRadius: 6,
-    justifyContent: 'flex-end',
-    overflow: 'hidden',
+  linkText: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
   },
-  barFill: { width: '100%', borderRadius: 6 },
-  barDay: { color: COLORS.textMuted, fontSize: 10 },
-  creatorList: { gap: 8 },
+  creatorList: {
+    gap: 8,
+  },
   creatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: COLORS.bgCardDark,
     padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 16,
+    gap: 8,
   },
-  creatorLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  creatorLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   rankBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: COLORS.bgPill,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rankText: { color: COLORS.accent, fontSize: 11, fontWeight: '800' },
-  creatorName: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '700' },
-  creatorSub: { color: COLORS.textMuted, fontSize: 11 },
-  creatorPlatforms: { flexDirection: 'row', gap: 4 },
-  emptyText: { color: COLORS.textMuted, fontSize: 12 },
+  rankText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  creatorName: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  creatorSub: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  creatorPlatforms: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  emptyText: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+  },
   recentCard: {
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 16,
-    padding: 13,
+    borderRadius: 20,
+    padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+    ...CARD_SHADOW,
   },
-  recentLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  recentTitle: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '600' },
-  recentMeta: { color: COLORS.textMuted, fontSize: 11, marginTop: 1 },
-  reportCard: {
-    backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 16,
-    padding: 13,
+  recentLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 11,
+    flex: 1,
   },
-  reportLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  bellCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: COLORS.bgPill,
-    alignItems: 'center',
-    justifyContent: 'center',
+  recentTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
   },
-  reportTitle: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '700' },
-  reportSub: { color: COLORS.textMuted, fontSize: 11 },
-  togglePill: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 99,
+  recentMeta: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    marginTop: 1,
   },
-  toggleOn: { backgroundColor: COLORS.accent },
-  toggleOff: { backgroundColor: COLORS.bgCardDark, borderWidth: 1, borderColor: COLORS.borderPill },
-  toggleText: { fontSize: 11, fontWeight: '800' },
-  simCta: {
-    backgroundColor: COLORS.accent,
-    borderRadius: 16,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  simCtaText: { color: '#000', fontSize: 14, fontWeight: '800' },
-  goalCard: {
-    backgroundColor: COLORS.bgPill,
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
-    borderRadius: 16,
-    padding: 13,
-    gap: 5,
-  },
-  goalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  goalTitle: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '800' },
-  goalThreshold: { color: COLORS.accent, fontSize: 11, fontWeight: '700' },
-  goalEditLink: { color: COLORS.textMuted, fontSize: 11, fontWeight: '600' },
-  goalBody: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 17 },
 });

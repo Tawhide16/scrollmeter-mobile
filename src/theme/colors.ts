@@ -1,28 +1,70 @@
 export const COLORS = {
-  bgPrimary: '#101511',
-  bgCard: '#172219',
-  bgCardDark: '#111812',
-  bgPill: '#18231a',
-  bgElevated: '#1a271c',
-  borderSubtle: '#233125',
-  borderCard: '#263728',
-  borderPill: '#2b3d2d',
-  accent: '#72f534',
-  accentSoft: 'rgba(114, 245, 52, 0.12)',
-  accentBorder: 'rgba(114, 245, 52, 0.25)',
-  textPrimary: '#ffffff',
-  textSecondary: '#e2e8f0',
-  textMuted: '#94a3b8',
-  textDim: '#64748b',
-  amber: '#fbbf24',
-  amberBg: 'rgba(251, 191, 36, 0.14)',
-  amberBorder: 'rgba(251, 191, 36, 0.3)',
-  rose: '#fb7185',
-  roseBg: 'rgba(244, 63, 94, 0.14)',
-  roseBorder: 'rgba(244, 63, 94, 0.3)',
-  emerald: '#10b981',
-  youtube: '#ef4444',
-  instagram: '#e1306c',
-  tiktok: '#25f4ee',
-  facebook: '#1877f2',
+  // Core soft-minimalist light palette
+  bgPrimary: '#F6F7F3',
+  bgCard: '#FFFFFF',
+  bgCardDark: '#EFF1EB',
+  bgPill: '#F1F3EC',
+  bgElevated: '#FFFFFF',
+  bgMuted: '#E9ECE4',
+
+  // Hairline borders
+  borderSubtle: 'rgba(25, 27, 30, 0.06)',
+  borderCard: 'rgba(25, 27, 30, 0.07)',
+  borderPill: 'rgba(25, 27, 30, 0.09)',
+
+  // Brand accents from approved redesign
+  accent: '#C3E86B',
+  accentDark: '#5A7A16',
+  accentBright: '#B6DF58',
+  accentSoft: 'rgba(195, 232, 107, 0.24)',
+  accentBorder: 'rgba(128, 166, 41, 0.32)',
+
+  lavender: '#B2A8EC',
+  lavenderSoft: 'rgba(178, 168, 236, 0.22)',
+  lavenderBorder: 'rgba(131, 118, 209, 0.32)',
+  lavenderDark: '#5B4EC2',
+
+  ink: '#191B1E',
+  inkSoft: '#2A2D32',
+
+  // Typography
+  textPrimary: '#191B1E',
+  textSecondary: '#444850',
+  textMuted: '#787E87',
+  textDim: '#9CA2AB',
+  textOnDark: '#FFFFFF',
+  textOnDarkMuted: '#B2B7BF',
+
+  // Semantic accents
+  amber: '#D97706',
+  amberBg: '#FEF3C7',
+  amberBorder: 'rgba(217, 119, 6, 0.28)',
+  rose: '#E11D48',
+  roseBg: '#FFE4E6',
+  roseBorder: 'rgba(225, 29, 72, 0.24)',
+  emerald: '#10B981',
+  sky: '#38BDF8',
+  skyBg: '#E0F2FE',
+
+  // Platform colors
+  youtube: '#EF4444',
+  instagram: '#E1306C',
+  tiktok: '#191B1E',
+  facebook: '#1877F2',
+} as const;
+
+export const CARD_SHADOW = {
+  shadowColor: '#191B1E',
+  shadowOffset: { width: 0, height: 6 },
+  shadowOpacity: 0.045,
+  shadowRadius: 16,
+  elevation: 2,
+} as const;
+
+export const DOCK_SHADOW = {
+  shadowColor: '#191B1E',
+  shadowOffset: { width: 0, height: 10 },
+  shadowOpacity: 0.18,
+  shadowRadius: 20,
+  elevation: 10,
 } as const;

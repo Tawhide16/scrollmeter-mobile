@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Flame, Trophy } from 'lucide-react-native';
 import { WellbeingStreakSummary } from '../types/scrollmeter';
-import { COLORS } from '../theme/colors';
+import { CARD_SHADOW, COLORS } from '../theme/colors';
 
 interface AchievementCardProps {
   streakSummary: WellbeingStreakSummary;
@@ -13,8 +13,10 @@ export function AchievementCard({ streakSummary }: AchievementCardProps) {
     <View style={styles.card}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
-          <Flame size={16} color="#fb923c" />
-          <Text style={styles.title}>Mindful Streaks & Milestones</Text>
+          <View style={styles.flameCircle}>
+            <Flame size={15} color="#EA580C" />
+          </View>
+          <Text style={styles.title}>Mindful Streaks</Text>
         </View>
         <View style={styles.streakBadge}>
           <Text style={styles.streakText}>{streakSummary.currentStreakDays}d streak</Text>
@@ -32,7 +34,7 @@ export function AchievementCard({ streakSummary }: AchievementCardProps) {
         </View>
         <View style={styles.statBox}>
           <Text style={styles.statValue}>{streakSummary.totalDaysMonitored}</Text>
-          <Text style={styles.statLabel}>Days Tracked</Text>
+          <Text style={styles.statLabel}>Tracked</Text>
         </View>
       </View>
 
@@ -45,11 +47,11 @@ export function AchievementCard({ streakSummary }: AchievementCardProps) {
               m.unlocked ? styles.milestoneUnlocked : styles.milestoneLocked,
             ]}
           >
-            <Trophy size={12} color={m.unlocked ? COLORS.accent : COLORS.textDim} />
+            <Trophy size={12} color={m.unlocked ? COLORS.ink : COLORS.textDim} />
             <Text
               style={[
                 styles.milestoneTitle,
-                { color: m.unlocked ? COLORS.textPrimary : COLORS.textMuted },
+                { color: m.unlocked ? COLORS.ink : COLORS.textMuted },
               ]}
               numberOfLines={1}
             >
@@ -65,11 +67,10 @@ export function AchievementCard({ streakSummary }: AchievementCardProps) {
 const styles = StyleSheet.create({
   card: {
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 18,
+    borderRadius: 24,
     padding: 16,
-    gap: 12,
+    gap: 14,
+    ...CARD_SHADOW,
   },
   header: {
     flexDirection: 'row',
@@ -79,25 +80,31 @@ const styles = StyleSheet.create({
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+  },
+  flameCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#FFEDD5',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '800',
   },
   streakBadge: {
-    backgroundColor: 'rgba(251, 146, 60, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(251, 146, 60, 0.35)',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    backgroundColor: '#FFEDD5',
+    paddingHorizontal: 11,
+    paddingVertical: 4,
     borderRadius: 99,
   },
   streakText: {
-    color: '#fdba74',
+    color: '#C2410C',
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   statsRow: {
     flexDirection: 'row',
@@ -106,20 +113,19 @@ const styles = StyleSheet.create({
   statBox: {
     flex: 1,
     backgroundColor: COLORS.bgCardDark,
-    borderRadius: 12,
-    paddingVertical: 10,
+    borderRadius: 16,
+    paddingVertical: 11,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
   },
   statValue: {
-    color: COLORS.accent,
-    fontSize: 18,
+    color: COLORS.ink,
+    fontSize: 19,
     fontWeight: '800',
   },
   statLabel: {
     color: COLORS.textMuted,
-    fontSize: 10,
+    fontSize: 11,
+    fontWeight: '600',
     marginTop: 2,
   },
   milestonesWrap: {
@@ -131,22 +137,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 10,
-    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 99,
   },
   milestoneUnlocked: {
-    backgroundColor: COLORS.bgPill,
-    borderColor: COLORS.accentBorder,
+    backgroundColor: COLORS.accent,
   },
   milestoneLocked: {
     backgroundColor: COLORS.bgCardDark,
-    borderColor: 'rgba(255,255,255,0.06)',
-    opacity: 0.65,
+    opacity: 0.72,
   },
   milestoneTitle: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

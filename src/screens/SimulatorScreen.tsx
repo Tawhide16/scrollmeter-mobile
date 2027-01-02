@@ -3,9 +3,11 @@ import {
   View,
   Text,
   TouchableOpacity,
+  ScrollView,
   Image,
   Modal,
   TextInput,
+  Switch,
   StyleSheet,
 } from 'react-native';
 import {
@@ -13,13 +15,13 @@ import {
   Pause,
   ChevronUp,
   ChevronDown,
-  PlusCircle,
-  CheckCircle2,
+  Plus,
+  Check,
   X,
 } from 'lucide-react-native';
 import { Platform, UserSettings } from '../types/scrollmeter';
 import { PlatformIcon, getPlatformLabel } from '../components/PlatformBadge';
-import { COLORS } from '../theme/colors';
+import { CARD_SHADOW, COLORS } from '../theme/colors';
 
 interface SimulatorScreenProps {
   settings: UserSettings;
@@ -105,6 +107,13 @@ const SIMULATED_VIDEOS: Record<Platform, SimulatedShort[]> = {
     },
   ],
 };
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
 
 export function SimulatorScreen({
   settings,
@@ -234,8 +243,35 @@ export function SimulatorScreen({
 
   return (
     <View style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.screenTitle}>Feed Simulator</Text>
+          <Text style={styles.screenSub}>Test scroll detection</Text>
+        </View>
+        <View style={styles.headerRight}>
+          <View style={styles.todayPill}>
+            <View style={styles.todayDot} />
+            <Text style={styles.todayText}>Today: {todayCount}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.addCircleBtn}
+            onPress={() => setShowAddModal(true)}
+            activeOpacity={0.85}
+            accessibilityLabel="Add custom reel"
+          >
+            <Plus size={19} color="#FFFFFF" strokeWidth={2.5} />
+          </TouchableOpacity>
+        </View>
+      </View>
+
       {/* Platform Switcher */}
-      <View style={styles.platformRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.platformScroll}
+        contentContainerStyle={styles.platformRow}
+      >
         {(['youtube', 'instagram', 'tiktok', 'facebook'] as Platform[]).map((p) => {
           const active = platform === p;
           return (
@@ -243,38 +279,55 @@ export function SimulatorScreen({
               key={p}
               style={[styles.platBtn, active && styles.platBtnActive]}
               onPress={() => handlePlatformSwitch(p)}
+              activeOpacity={0.82}
             >
-              <PlatformIcon platform={p} size={15} />
+              <PlatformIcon platform={p} size={18} />
               <Text style={[styles.platBtnText, active && styles.platBtnTextActive]}>
                 {getPlatformLabel(p)}
               </Text>
             </TouchableOpacity>
           );
         })}
-      </View>
+      </ScrollView>
 
-      {/* Reel Card */}
+      {/* Video Preview Card */}
       <View style={styles.videoCard}>
         <Image source={{ uri: currentShort.previewImage }} style={styles.bgImage} />
         <View style={styles.overlayDark} />
 
-        {/* Top Badges */}
+        {/* Top Floating Pills */}
         <View style={styles.topOverlay}>
-          <View style={styles.counterPill}>
-            <Play size={11} color={COLORS.accent} fill={COLORS.accent} />
-            <Text style={styles.counterText}>
-              <Text style={{ color: COLORS.accent, fontWeight: '800' }}>{todayCount}</Text> Reels Today
+          <View style={styles.frostedPill}>
+            <Text style={styles.frostedText}>
+              Simulated · {formatClock(playbackSeconds)} / {formatClock(currentShort.durationSeconds)}
             </Text>
           </View>
-          <View style={styles.badgeRight}>
-            <PlatformIcon platform={platform} size={14} />
-            <Text style={styles.badgeRightText}>
-              {getPlatformLabel(platform)} ({(videoIndex % playlist.length) + 1}/{playlist.length})
+
+          <View
+            style={[
+              styles.recordPill,
+              {
+                backgroundColor: hasRecordedCurrent
+                  ? COLORS.accent
+                  : 'rgba(25,27,30,0.62)',
+              },
+            ]}
+          >
+            {hasRecordedCurrent && <Check size={12} color={COLORS.ink} strokeWidth={3} />}
+            <Text
+              style={[
+                styles.recordPillText,
+                { color: hasRecordedCurrent ? COLORS.ink : '#FFFFFF' },
+              ]}
+            >
+              {hasRecordedCurrent
+                ? 'View Recorded'
+                : `${playbackSeconds.toFixed(0)}s / ${settings.viewThresholdSeconds}s`}
             </Text>
           </View>
         </View>
 
-        {/* Center Play/Pause Tap */}
+        {/* Center Tap */}
         <TouchableOpacity
           style={styles.centerTap}
           activeOpacity={0.9}
@@ -282,41 +335,47 @@ export function SimulatorScreen({
         >
           {!isPlaying && (
             <View style={styles.pauseOverlay}>
-              <Play size={30} color="#fff" fill="#fff" />
+              <Play size={28} color="#fff" fill="#fff" />
             </View>
           )}
         </TouchableOpacity>
 
-        {/* Bottom Metadata */}
+        {/* Bottom Metadata & Up/Down Nav */}
         <View style={styles.bottomOverlay}>
-          <View style={styles.thresholdPill}>
-            <View
-              style={[
-                styles.dot,
-                { backgroundColor: hasRecordedCurrent ? COLORS.accent : COLORS.amber },
-              ]}
-            />
-            <Text style={styles.thresholdText}>
-              {hasRecordedCurrent
-                ? '✓ View logged'
-                : `Counting (${playbackSeconds.toFixed(1)}s / ${settings.viewThresholdSeconds}s)`}
-            </Text>
-          </View>
-
-          <View style={styles.creatorRow}>
-            <Image source={{ uri: currentShort.avatar }} style={styles.avatar} />
-            <View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Text style={styles.creatorName}>{currentShort.creator}</Text>
-                <CheckCircle2 size={13} color={COLORS.accent} />
+          <View style={styles.bottomRow}>
+            <View style={styles.metaCol}>
+              <View style={styles.creatorRow}>
+                <Image source={{ uri: currentShort.avatar }} style={styles.avatar} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.creatorName}>{currentShort.creator}</Text>
+                  <Text style={styles.creatorHandle}>
+                    {currentShort.creatorHandle} · {currentShort.views} views
+                  </Text>
+                </View>
               </View>
-              <Text style={styles.creatorHandle}>{currentShort.creatorHandle}</Text>
+
+              <Text style={styles.videoTitle} numberOfLines={2}>
+                {currentShort.title}
+              </Text>
+            </View>
+
+            <View style={styles.navArrowsCol}>
+              <TouchableOpacity
+                style={styles.navCircleBtn}
+                onPress={handlePrevVideo}
+                accessibilityLabel="Previous short"
+              >
+                <ChevronUp size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.navCircleBtn}
+                onPress={handleNextVideo}
+                accessibilityLabel="Next short"
+              >
+                <ChevronDown size={20} color="#FFFFFF" />
+              </TouchableOpacity>
             </View>
           </View>
-
-          <Text style={styles.videoTitle} numberOfLines={2}>
-            {currentShort.title}
-          </Text>
 
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
@@ -324,23 +383,21 @@ export function SimulatorScreen({
         </View>
       </View>
 
-      {/* Controls Bar */}
+      {/* Controls Card */}
       <View style={styles.controlsBar}>
-        <TouchableOpacity style={styles.iconBtn} onPress={handlePrevVideo}>
-          <ChevronUp size={18} color="#fff" />
-        </TouchableOpacity>
-
         <TouchableOpacity
-          style={styles.playBtn}
+          style={styles.playCluster}
           onPress={() => setIsPlaying(!isPlaying)}
+          activeOpacity={0.8}
         >
-          {isPlaying ? <Pause size={14} color="#fff" /> : <Play size={14} color="#fff" />}
-          <Text style={styles.playBtnText}>{isPlaying ? 'Pause' : 'Play'}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.nextBtn} onPress={handleNextVideo}>
-          <Text style={styles.nextBtnText}>Next</Text>
-          <ChevronDown size={15} color="#000" />
+          <View style={styles.playCircleBtn}>
+            {isPlaying ? (
+              <Pause size={15} color="#FFFFFF" fill="#FFFFFF" />
+            ) : (
+              <Play size={15} color="#FFFFFF" fill="#FFFFFF" />
+            )}
+          </View>
+          <Text style={styles.playLabel}>{isPlaying ? 'Playing' : 'Paused'}</Text>
         </TouchableOpacity>
 
         <View style={styles.speedRow}>
@@ -357,18 +414,15 @@ export function SimulatorScreen({
           ))}
         </View>
 
-        <TouchableOpacity
-          style={[styles.autoBtn, autoScroll && styles.autoBtnActive]}
-          onPress={() => setAutoScroll(!autoScroll)}
-        >
-          <Text style={[styles.autoText, autoScroll && { color: COLORS.accent }]}>
-            Auto
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddModal(true)}>
-          <PlusCircle size={15} color={COLORS.accent} />
-        </TouchableOpacity>
+        <View style={styles.autoCluster}>
+          <Text style={styles.autoLabel}>Auto</Text>
+          <Switch
+            value={autoScroll}
+            onValueChange={setAutoScroll}
+            trackColor={{ false: '#DFE2D9', true: COLORS.lavender }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
       </View>
 
       {/* Custom Reel Modal */}
@@ -377,8 +431,8 @@ export function SimulatorScreen({
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add Simulated Video</Text>
-              <TouchableOpacity onPress={() => setShowAddModal(false)}>
-                <X size={18} color={COLORS.textMuted} />
+              <TouchableOpacity onPress={() => setShowAddModal(false)} style={styles.modalCloseBtn}>
+                <X size={18} color={COLORS.ink} />
               </TouchableOpacity>
             </View>
 
@@ -416,192 +470,339 @@ export function SimulatorScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bgPrimary, padding: 12, gap: 10 },
-  platformRow: { flexDirection: 'row', gap: 6 },
-  platBtn: {
+  container: {
     flex: 1,
+    backgroundColor: COLORS.bgPrimary,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 92,
+    gap: 12,
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  screenTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  screenSub: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  todayPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.bgCard,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    ...CARD_SHADOW,
+  },
+  todayDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#84CC16',
+  },
+  todayText: {
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  addCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.ink,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 7,
-    borderRadius: 10,
+  },
+  platformScroll: {
+    flexGrow: 0,
+  },
+  platformRow: {
+    gap: 8,
+    paddingRight: 10,
+  },
+  platBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 99,
     backgroundColor: COLORS.bgCard,
     borderWidth: 1,
-    borderColor: COLORS.borderCard,
+    borderColor: COLORS.borderSubtle,
   },
-  platBtnActive: { borderColor: COLORS.accent, backgroundColor: COLORS.bgPill },
-  platBtnText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '600' },
-  platBtnTextActive: { color: '#fff', fontWeight: '700' },
+  platBtnActive: {
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
+  },
+  platBtnText: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  platBtnTextActive: {
+    color: '#FFFFFF',
+  },
   videoCard: {
     flex: 1,
-    borderRadius: 24,
+    borderRadius: 28,
     overflow: 'hidden',
-    backgroundColor: '#000',
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
+    backgroundColor: COLORS.ink,
+    ...CARD_SHADOW,
   },
-  bgImage: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
+  bgImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
   overlayDark: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.42)',
+    backgroundColor: 'rgba(0,0,0,0.28)',
   },
   topOverlay: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    padding: 14,
-  },
-  counterPill: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(16,22,18,0.9)',
-    paddingHorizontal: 10,
+    padding: 14,
+    gap: 8,
+  },
+  frostedPill: {
+    backgroundColor: 'rgba(255,255,255,0.26)',
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 99,
     borderWidth: 1,
-    borderColor: COLORS.borderPill,
+    borderColor: 'rgba(255,255,255,0.35)',
   },
-  counterText: { color: '#fff', fontSize: 12, fontWeight: '600' },
-  badgeRight: {
+  frostedText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  recordPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: 10,
+    gap: 4,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 99,
   },
-  badgeRightText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  centerTap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  recordPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  centerTap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pauseOverlay: {
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(25,27,30,0.65)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bottomOverlay: { padding: 16, gap: 8 },
-  thresholdPill: {
+  bottomOverlay: {
+    padding: 16,
+    gap: 12,
+    backgroundColor: 'rgba(0,0,0,0.34)',
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+  },
+  metaCol: {
+    flex: 1,
+    gap: 8,
+  },
+  creatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 6,
-    backgroundColor: 'rgba(0,0,0,0.72)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 99,
+    gap: 10,
   },
-  dot: { width: 7, height: 7, borderRadius: 4 },
-  thresholdText: { color: '#fff', fontSize: 11, fontWeight: '600' },
-  creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  avatar: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: '#fff' },
-  creatorName: { color: '#fff', fontSize: 13, fontWeight: '800' },
-  creatorHandle: { color: '#cbd5e1', fontSize: 11 },
-  videoTitle: { color: '#f8fafc', fontSize: 13, fontWeight: '600' },
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  creatorName: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  creatorHandle: {
+    color: 'rgba(255,255,255,0.82)',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  videoTitle: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 19,
+  },
+  navArrowsCol: {
+    gap: 8,
+  },
+  navCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   progressTrack: {
-    height: 3,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    height: 5,
+    backgroundColor: 'rgba(255,255,255,0.26)',
     borderRadius: 99,
     overflow: 'hidden',
   },
-  progressFill: { height: '100%', backgroundColor: COLORS.accent },
+  progressFill: {
+    height: '100%',
+    backgroundColor: COLORS.accent,
+    borderRadius: 99,
+  },
   controlsBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 8,
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    borderRadius: 16,
-    padding: 8,
-  },
-  iconBtn: {
-    padding: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 10,
-  },
-  playBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 10,
-  },
-  playBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  nextBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+    borderRadius: 22,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 10,
+    ...CARD_SHADOW,
+  },
+  playCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  playCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playLabel: {
+    color: COLORS.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  speedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: COLORS.bgPrimary,
+    padding: 3,
+    borderRadius: 99,
+  },
+  speedBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  speedBtnActive: {
     backgroundColor: COLORS.accent,
-    borderRadius: 10,
   },
-  nextBtnText: { color: '#000', fontSize: 12, fontWeight: '800' },
-  speedRow: { flexDirection: 'row', gap: 2, marginLeft: 'auto' },
-  speedBtn: { paddingHorizontal: 7, paddingVertical: 6, borderRadius: 7 },
-  speedBtnActive: { backgroundColor: COLORS.accent },
-  speedText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
-  speedTextActive: { color: '#000' },
-  autoBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+  speedText: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
   },
-  autoBtnActive: { backgroundColor: COLORS.bgPill, borderWidth: 1, borderColor: COLORS.accentBorder },
-  autoText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
-  addBtn: {
-    padding: 7,
-    borderRadius: 8,
-    backgroundColor: COLORS.bgPill,
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
+  speedTextActive: {
+    color: COLORS.ink,
+    fontWeight: '800',
+  },
+  autoCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  autoLabel: {
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '700',
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(25,27,30,0.45)',
     justifyContent: 'center',
     padding: 20,
   },
   modalCard: {
     backgroundColor: COLORS.bgCard,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.borderCard,
-    padding: 18,
+    borderRadius: 26,
+    padding: 20,
     gap: 12,
+    ...CARD_SHADOW,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  modalTitle: { color: COLORS.textPrimary, fontSize: 16, fontWeight: '800' },
-  input: {
+  modalTitle: { color: COLORS.textPrimary, fontSize: 17, fontWeight: '800' },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: COLORS.bgCardDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  input: {
+    backgroundColor: COLORS.bgPrimary,
     borderWidth: 1,
     borderColor: COLORS.borderCard,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     color: COLORS.textPrimary,
     fontSize: 13,
   },
   submitBtn: {
     backgroundColor: COLORS.accent,
-    borderRadius: 12,
-    paddingVertical: 12,
+    borderRadius: 16,
+    paddingVertical: 13,
     alignItems: 'center',
     marginTop: 4,
   },
-  submitBtnText: { color: '#000', fontSize: 14, fontWeight: '800' },
+  submitBtnText: { color: COLORS.ink, fontSize: 14, fontWeight: '800' },
 });

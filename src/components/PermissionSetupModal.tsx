@@ -402,7 +402,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   progressText: {
-    color: COLORS.accent,
+    color: COLORS.accentDark,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -434,12 +434,12 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   stepRowActive: {
-    borderColor: COLORS.accent,
-    backgroundColor: '#162417',
+    borderColor: COLORS.accentDark,
+    backgroundColor: COLORS.accentSoft,
   },
   stepRowGranted: {
-    borderColor: 'rgba(114, 245, 52, 0.35)',
-    opacity: 0.85,
+    borderColor: COLORS.accentBorder,
+    opacity: 0.9,
   },
   stepIconWrap: {
     width: 38,
@@ -470,7 +470,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   allowedPill: {
-    color: COLORS.accent,
+    color: COLORS.accentDark,
     fontSize: 11,
     fontWeight: '800',
   },
@@ -504,7 +504,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   allowBtnText: {
-    color: COLORS.bgPrimary,
+    color: COLORS.ink,
     fontSize: 15,
     fontWeight: '800',
   },

@@ -5,8 +5,8 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#101511",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F6F7F3",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.scrollmeter.mobile"

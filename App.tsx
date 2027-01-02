@@ -58,7 +58,7 @@ import { CreatorsScreen } from './src/screens/CreatorsScreen';
 import { GoalsScreen } from './src/screens/GoalsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { OnboardingGoalScreen } from './src/screens/OnboardingGoalScreen';
-import { COLORS } from './src/theme/colors';
+import { COLORS, DOCK_SHADOW } from './src/theme/colors';
 
 type MobileTab = 'overview' | 'history' | 'goals' | 'simulator' | 'creators' | 'settings';
 
@@ -272,9 +272,9 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <View style={styles.loadingWrap}>
-          <StatusBar style="light" />
-          <ScrollMeterLogo size={44} />
-          <ActivityIndicator color={COLORS.accent} style={{ marginTop: 14 }} />
+          <StatusBar style="dark" />
+          <ScrollMeterLogo size={48} />
+          <ActivityIndicator color={COLORS.ink} style={{ marginTop: 14 }} />
           <Text style={styles.loadingText}>Loading ScrollMeter...</Text>
         </View>
       </SafeAreaProvider>
@@ -290,7 +290,7 @@ export default function App() {
   if (isFirstInstallOnboarding || isDailyResetPopup) {
     return (
       <SafeAreaProvider>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <OnboardingGoalScreen
           initialGoal={settings.goalProfile}
           isDailyReset={isDailyResetPopup}
@@ -374,36 +374,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-        <StatusBar style="light" />
-
-        {/* App Header */}
-        <View style={styles.header}>
-          <View style={styles.brandRow}>
-            <ScrollMeterLogo size={28} />
-            <Text style={styles.brandName}>ScrollMeter</Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.statusPill}
-            onPress={handleToggleTracking}
-            activeOpacity={0.75}
-          >
-            <View
-              style={[
-                styles.statusDot,
-                { backgroundColor: settings.trackingPaused ? COLORS.amber : COLORS.accent },
-              ]}
-            />
-            <Text
-              style={[
-                styles.statusText,
-                { color: settings.trackingPaused ? COLORS.amber : COLORS.accent },
-              ]}
-            >
-              {settings.trackingPaused ? 'Paused' : 'Tracking active'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+        <StatusBar style="dark" />
 
         {/* In-App Update Available Banner */}
         {updateInfo?.hasUpdate && (
@@ -417,7 +388,7 @@ export default function App() {
               }
             }}
           >
-            <ArrowDownCircle size={16} color="#000" />
+            <ArrowDownCircle size={16} color={COLORS.ink} />
             <Text style={styles.updateBannerText}>
               Update available ({updateInfo.latestVersion}) — Tap to update ScrollMeter
             </Text>
@@ -442,6 +413,7 @@ export default function App() {
                   dailyReportEnabled: !prev.dailyReportEnabled,
                 }))
               }
+              onToggleTracking={handleToggleTracking}
             />
           )}
 
@@ -468,7 +440,9 @@ export default function App() {
             <GoalsScreen externalTasks={goalTasks} onTasksChange={handleGoalTasksChange} />
           )}
 
-          {activeTab === 'creators' && <CreatorsScreen events={events} />}
+          {activeTab === 'creators' && (
+            <CreatorsScreen events={events} onBack={() => setActiveTab('overview')} />
+          )}
 
           {activeTab === 'settings' && (
             <SettingsScreen
@@ -483,38 +457,42 @@ export default function App() {
           )}
         </View>
 
-        {/* Bottom Navigation Bar */}
-        <View style={styles.tabBar}>
-          {[
-            { id: 'overview', label: 'Overview', icon: Home },
-            { id: 'goals', label: 'Goals', icon: Target },
-            { id: 'history', label: 'History', icon: BarChart3 },
-            { id: 'simulator', label: 'Simulator', icon: PlaySquare },
-            { id: 'settings', label: 'Settings', icon: SettingsIcon },
-          ].map((tab) => {
-            const active = activeTab === tab.id;
-            const IconComp = tab.icon;
-            return (
-              <TouchableOpacity
-                key={tab.id}
-                style={styles.tabItem}
-                onPress={() => {
-                  if (tab.id === 'history') setHistoryPlatformFilter('all');
-                  setActiveTab(tab.id as MobileTab);
-                }}
-              >
-                <IconComp
-                  size={20}
-                  color={active ? COLORS.accent : COLORS.textMuted}
-                  strokeWidth={active ? 2.4 : 1.8}
-                />
-                <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
-                  {tab.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+        {/* Floating Dark Pill Navigation Dock */}
+        <View style={styles.dockOuter} pointerEvents="box-none">
+          <View style={styles.tabBar}>
+            {[
+              { id: 'overview', label: 'Overview', icon: Home },
+              { id: 'goals', label: 'Goals', icon: Target },
+              { id: 'history', label: 'History', icon: BarChart3 },
+              { id: 'simulator', label: 'Simulator', icon: PlaySquare },
+              { id: 'settings', label: 'Settings', icon: SettingsIcon },
+            ].map((tab) => {
+              const active =
+                activeTab === tab.id || (activeTab === 'creators' && tab.id === 'overview');
+              const IconComp = tab.icon;
+              return (
+                <TouchableOpacity
+                  key={tab.id}
+                  accessibilityLabel={tab.label}
+                  style={[styles.tabItem, active && styles.tabItemActive]}
+                  activeOpacity={0.82}
+                  onPress={() => {
+                    if (tab.id === 'history') setHistoryPlatformFilter('all');
+                    setActiveTab(tab.id as MobileTab);
+                  }}
+                >
+                  <IconComp
+                    size={21}
+                    color={active ? COLORS.ink : 'rgba(255,255,255,0.62)'}
+                    strokeWidth={active ? 2.2 : 1.75}
+                  />
+                  {active && <View style={styles.activeDot} />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
+
         {/* First-Launch Step-by-Step Permission Setup */}
         <PermissionSetupModal
           visible={showPermissionModal}
@@ -542,89 +520,70 @@ const styles = StyleSheet.create({
   loadingText: {
     color: COLORS.textMuted,
     fontSize: 13,
-    marginTop: 10,
+    marginTop: 12,
     fontWeight: '600',
-  },
-  header: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
-    backgroundColor: COLORS.bgPrimary,
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  brandName: {
-    color: COLORS.textPrimary,
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 99,
-    backgroundColor: COLORS.bgPill,
-    borderWidth: 1,
-    borderColor: COLORS.borderPill,
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: '700',
   },
   updateBanner: {
     backgroundColor: COLORS.accent,
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 4,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 9,
+    borderRadius: 99,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   updateBannerText: {
-    color: '#000',
+    color: COLORS.ink,
     fontSize: 12,
     fontWeight: '800',
   },
   body: {
     flex: 1,
   },
+  dockOuter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 14,
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: '#0d120e',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.07)',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.ink,
+    borderRadius: 999,
     paddingVertical: 8,
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
+    width: '100%',
+    maxWidth: 340,
+    ...DOCK_SHADOW,
   },
   tabItem: {
-    flex: 1,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
-    paddingVertical: 4,
+    position: 'relative',
   },
-  tabLabel: {
-    color: COLORS.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
+  tabItemActive: {
+    backgroundColor: '#FFFFFF',
   },
-  tabLabelActive: {
-    color: COLORS.accent,
-    fontWeight: '700',
+  activeDot: {
+    position: 'absolute',
+    right: 1,
+    bottom: 3,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.accent,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
   },
 });

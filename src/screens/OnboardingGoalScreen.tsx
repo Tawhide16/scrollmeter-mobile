@@ -94,7 +94,7 @@ export function OnboardingGoalScreen({
 
         <View style={styles.card}>
           <View style={styles.cardTitleRow}>
-            <Target size={18} color={COLORS.accent} />
+            <Target size={18} color={COLORS.accentDark} />
             <Text style={styles.cardTitle}>Define Your Career & Life Goals</Text>
           </View>
           <Text style={styles.cardDesc}>
@@ -138,7 +138,7 @@ export function OnboardingGoalScreen({
 
           <View style={styles.fieldGroup}>
             <View style={styles.rowGap}>
-              <Clock size={14} color={COLORS.accent} />
+              <Clock size={14} color={COLORS.accentDark} />
               <Text style={styles.label}>Notify me automatically when I lose:</Text>
             </View>
             <View style={styles.chipRow}>
@@ -177,7 +177,7 @@ export function OnboardingGoalScreen({
         )}
 
         <TouchableOpacity style={styles.restoreBtn} onPress={handleRestore} activeOpacity={0.8}>
-          <FolderSync size={16} color={COLORS.accent} />
+          <FolderSync size={16} color={COLORS.accentDark} />
           <Text style={styles.restoreBtnText}>
             Reinstalled? Restore Data from Device Storage
           </Text>
@@ -234,7 +234,7 @@ const styles = StyleSheet.create({
   },
   chipActive: { backgroundColor: COLORS.accent, borderColor: COLORS.accent },
   chipText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '700' },
-  chipTextActive: { color: '#000' },
+  chipTextActive: { color: COLORS.ink },
   primaryBtn: {
     backgroundColor: COLORS.accent,
     borderRadius: 16,
@@ -244,7 +244,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  primaryBtnText: { color: '#000', fontSize: 15, fontWeight: '800' },
+  primaryBtnText: { color: COLORS.ink, fontSize: 15, fontWeight: '800' },
   restoreBtn: {
     backgroundColor: COLORS.bgCard,
     borderWidth: 1,
